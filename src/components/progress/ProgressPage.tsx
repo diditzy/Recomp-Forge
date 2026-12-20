@@ -36,10 +36,12 @@ import {
 import type {
   BodyMetric,
   Exercise,
+  MuscleGroup,
   UserProfile,
   WorkoutSession,
   WorkoutSet,
 } from '../../types/domain';
+import { MuscleMapSvg } from '../muscle/MuscleMapSvg';
 
 interface ProgressPageProps {
   profile: UserProfile;
@@ -128,6 +130,16 @@ export function ProgressPage({
     () => calculateWeeklyMuscleVolume(sessions, sets, exercises, 7),
     [sessions, sets, exercises],
   );
+
+  const weeklyVolumeMap = useMemo(() => {
+    const out: Partial<Record<MuscleGroup, number>> = {};
+    for (const r of weeklyVolume) {
+      out[r.muscle] = r.sets;
+    }
+    return out;
+  }, [weeklyVolume]);
+
+  const [inspectedVolumeMuscle, setInspectedVolumeMuscle] = useState<MuscleGroup | null>(null);
 
   const completedSessions = useMemo(
     () =>
@@ -589,51 +601,74 @@ export function ProgressPage({
       </div>
 
       {/* Audit Volume Otot 7 Hari Terakhir */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Activity className="w-4 h-4 text-[var(--ink-blue)]" />
           <h2 className="text-base font-bold">Audit Volume Otot (7 Hari Terakhir)</h2>
         </div>
-        {weeklyVolume.length === 0 ? (
-          <p className="text-xs text-secondary">
-            Belum ada set terselesaikan dalam 7 hari terakhir.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {weeklyVolume.map((item) => {
-              const barPct = Math.min(100, (item.sets / 22) * 100);
-              const barColor =
-                item.zone === 'optimal'
-                  ? 'bg-[#10B981]'
-                  : item.zone === 'high'
-                    ? 'bg-[#F59E0B]'
-                    : 'bg-[#3B82F6]';
-              return (
-                <div key={item.muscle} className="elevated-card rounded-xl p-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold">{item.label}</span>
-                    <span className="font-mono-num font-bold">
-                      {item.sets} set ·{' '}
-                      <span className="text-secondary">
-                        {item.zone === 'optimal'
-                          ? 'Optimal'
-                          : item.zone === 'high'
-                            ? 'Tinggi'
-                            : 'Kurang'}
+        <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-4 items-start">
+          <MuscleMapSvg
+            mode="heatmap"
+            compact
+            volumeByMuscle={weeklyVolumeMap}
+            selectedMuscle={inspectedVolumeMuscle}
+            onSelectMuscle={(m) =>
+              setInspectedVolumeMuscle((curr) => (curr === m ? null : m))
+            }
+          />
+          {weeklyVolume.length === 0 ? (
+            <div className="elevated-card rounded-xl p-6 text-xs text-secondary">
+              Belum ada set terselesaikan dalam 7 hari terakhir. Selesaikan sesi latihan untuk menyalakan peta volume otot.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {weeklyVolume.map((item) => {
+                const barPct = Math.min(100, (item.sets / 22) * 100);
+                const barColor =
+                  item.zone === 'optimal'
+                    ? 'bg-[#10B981]'
+                    : item.zone === 'high'
+                      ? 'bg-[#F59E0B]'
+                      : 'bg-[#3B82F6]';
+                const active = inspectedVolumeMuscle === item.muscle;
+                return (
+                  <button
+                    key={item.muscle}
+                    type="button"
+                    onClick={() =>
+                      setInspectedVolumeMuscle((curr) =>
+                        curr === item.muscle ? null : item.muscle,
+                      )
+                    }
+                    className={`elevated-card rounded-xl p-3 space-y-1.5 text-left transition-colors ${
+                      active ? 'border-[#3B82F6]' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold">{item.label}</span>
+                      <span className="font-mono-num font-bold">
+                        {item.sets} set ·{' '}
+                        <span className="text-secondary">
+                          {item.zone === 'optimal'
+                            ? 'Optimal'
+                            : item.zone === 'high'
+                              ? 'Tinggi'
+                              : 'Kurang'}
+                        </span>
                       </span>
-                    </span>
-                  </div>
-                  <div className="h-2 rounded-full bg-[var(--bg-surface)] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${barColor}`}
-                      style={{ width: `${barPct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                    </div>
+                    <div className="h-2 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${barColor}`}
+                        style={{ width: `${barPct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Riwayat Sesi */}

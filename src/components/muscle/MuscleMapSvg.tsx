@@ -1,171 +1,374 @@
-import { MUSCLE_LABELS } from '../../data/seedExercises';
+import { useId, useMemo, useState } from 'react';
+import { Eye, Sparkles } from 'lucide-react';
+import { getMuscleLabel } from '../../data/seedExercises';
+import {
+  BACK_MUSCLE_PATHS,
+  BACK_SILHOUETTE_PATH,
+  FRONT_MUSCLE_PATHS,
+  FRONT_SILHOUETTE_PATH,
+  MUSCLE_ANATOMY_SUBTITLES,
+  MUSCLE_MAP_VIEWBOX,
+  type MusclePathItem,
+} from '../../data/muscleMapPaths';
 import type { MuscleGroup } from '../../types/domain';
 
+type ViewSplit = 'both' | 'front' | 'back';
+
 interface MuscleMapSvgProps {
-  primaryMuscles: MuscleGroup[];
-  secondaryMuscles: MuscleGroup[];
+  mode?: 'exercise' | 'heatmap';
+  primaryMuscles?: MuscleGroup[];
+  secondaryMuscles?: MuscleGroup[];
+  volumeByMuscle?: Partial<Record<MuscleGroup, number>>;
+  selectedMuscle?: MuscleGroup | null;
   onSelectMuscle?: (muscle: MuscleGroup) => void;
+  compact?: boolean;
+}
+
+function groupByMuscle(items: MusclePathItem[]): [MuscleGroup, MusclePathItem[]][] {
+  const map = new Map<MuscleGroup, MusclePathItem[]>();
+  for (const item of items) {
+    const arr = map.get(item.muscle) ?? [];
+    arr.push(item);
+    map.set(item.muscle, arr);
+  }
+  return Array.from(map.entries());
 }
 
 export function MuscleMapSvg({
-  primaryMuscles,
-  secondaryMuscles,
+  mode = 'exercise',
+  primaryMuscles = [],
+  secondaryMuscles = [],
+  volumeByMuscle = {},
+  selectedMuscle = null,
   onSelectMuscle,
+  compact = false,
 }: MuscleMapSvgProps) {
-  const primarySet = new Set(primaryMuscles);
-  const secondarySet = new Set(secondaryMuscles);
+  const uid = useId().replace(/:/g, '');
+  const [view, setView] = useState<ViewSplit>('both');
+  const [hoveredMuscle, setHoveredMuscle] = useState<MuscleGroup | null>(null);
 
-  const fillFor = (m: MuscleGroup) => {
-    if (primarySet.has(m)) return '#2563EB';
-    if (secondarySet.has(m)) return '#D97706';
-    return 'var(--bg-surface)';
+  const primarySet = useMemo(() => new Set(primaryMuscles), [primaryMuscles]);
+  const secondarySet = useMemo(() => new Set(secondaryMuscles), [secondaryMuscles]);
+
+  const frontGroups = useMemo(() => groupByMuscle(FRONT_MUSCLE_PATHS), []);
+  const backGroups = useMemo(() => groupByMuscle(BACK_MUSCLE_PATHS), []);
+
+  const inspectedMuscle = hoveredMuscle ?? selectedMuscle ?? primaryMuscles[0] ?? null;
+
+  const getMuscleState = (m: MuscleGroup) => {
+    if (mode === 'heatmap') {
+      const sets = volumeByMuscle[m] ?? 0;
+      if (sets <= 0) return 'idle' as const;
+      if (sets < 10) return 'heat_under' as const;
+      if (sets <= 20) return 'heat_optimal' as const;
+      return 'heat_high' as const;
+    }
+    if (primarySet.has(m)) return 'primary' as const;
+    if (secondarySet.has(m)) return 'secondary' as const;
+    return 'idle' as const;
   };
 
-  const opacityFor = (m: MuscleGroup) => {
-    if (primarySet.has(m)) return 0.94;
-    if (secondarySet.has(m)) return 0.78;
-    return 0.7;
+  const fillUrlFor = (m: MuscleGroup) => {
+    const st = getMuscleState(m);
+    switch (st) {
+      case 'primary':
+        return `url(#${uid}-primary)`;
+      case 'secondary':
+        return `url(#${uid}-secondary)`;
+      case 'heat_under':
+        return `url(#${uid}-heat-under)`;
+      case 'heat_optimal':
+        return `url(#${uid}-heat-optimal)`;
+      case 'heat_high':
+        return `url(#${uid}-heat-high)`;
+      default:
+        return `url(#${uid}-idle)`;
+    }
   };
 
-  const strokeFor = (m: MuscleGroup) => {
-    if (primarySet.has(m)) return '#60A5FA';
-    if (secondarySet.has(m)) return '#FBBF24';
-    return 'var(--border-subtle)';
+  const strokeFor = (m: MuscleGroup, isActive: boolean) => {
+    if (isActive) return '#F8FAFC';
+    const st = getMuscleState(m);
+    switch (st) {
+      case 'primary':
+        return '#FCA5A5';
+      case 'secondary':
+        return '#FED7AA';
+      case 'heat_under':
+        return '#93C5FD';
+      case 'heat_optimal':
+        return '#6EE7B7';
+      case 'heat_high':
+        return '#FDA4AF';
+      default:
+        return '#1A222D';
+    }
   };
 
-  const muscleProps = (m: MuscleGroup) => ({
-    fill: fillFor(m),
-    fillOpacity: opacityFor(m),
-    stroke: strokeFor(m),
-    strokeWidth: primarySet.has(m) || secondarySet.has(m) ? 1.5 : 1,
-    className: onSelectMuscle ? 'cursor-pointer transition-opacity hover:opacity-100 focus:outline-none' : '',
-    onClick: onSelectMuscle ? () => onSelectMuscle(m) : undefined,
-    onKeyDown: onSelectMuscle
-      ? (e: React.KeyboardEvent) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onSelectMuscle(m);
-          }
-        }
-      : undefined,
-    tabIndex: onSelectMuscle ? 0 : undefined,
-    role: onSelectMuscle ? ('button' as const) : undefined,
-    'aria-label': onSelectMuscle ? MUSCLE_LABELS[m] : undefined,
-  });
+  const renderBadgeInfo = (m: MuscleGroup) => {
+    if (mode === 'heatmap') {
+      const sets = volumeByMuscle[m] ?? 0;
+      if (sets <= 0) {
+        return { text: '0 set · Belum dilatih', cls: 'bg-[var(--bg-surface)] text-secondary border-[var(--border-subtle)]' };
+      }
+      if (sets < 10) {
+        return { text: `${sets} set · Kurang (<10)`, cls: 'bg-[#3B82F6]/15 text-[var(--ink-blue)] border-[#3B82F6]/35' };
+      }
+      if (sets <= 20) {
+        return { text: `${sets} set · Optimal`, cls: 'bg-[#10B981]/15 text-[var(--ink-emerald)] border-[#10B981]/35' };
+      }
+      return { text: `${sets} set · Tinggi (>20)`, cls: 'bg-[#F43F5E]/15 text-[var(--ink-rose)] border-[#F43F5E]/35' };
+    }
+    if (primarySet.has(m)) {
+      return { text: 'Otot Primer', cls: 'bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/40' };
+    }
+    if (secondarySet.has(m)) {
+      return { text: 'Otot Sekunder', cls: 'bg-[#F97316]/15 text-[#FDBA74] border-[#F97316]/40' };
+    }
+    return { text: 'Otot Penunjang / Istirahat', cls: 'bg-[var(--bg-surface)] text-secondary border-[var(--border-subtle)]' };
+  };
 
-  const bodySilhouettePath =
-    'M100,8 C109,8 116,15 116,24 C116,32 111,38 107,40 L108,47 L138,56 Q155,61 157,78 L161,122 L162,162 L147,162 L142,118 L137,96 L133,156 Q137,192 130,234 L126,296 L110,296 L106,232 L100,180 L94,232 L90,296 L74,296 L70,234 Q63,192 67,156 L63,96 L58,118 L53,162 L38,162 L39,122 L43,78 Q45,61 62,56 L92,47 L93,40 C89,38 84,32 84,24 C84,15 91,8 100,8 Z';
+  const renderSvgDefs = () => (
+    <defs>
+      {/* Siluet tubuh gelap terpahat */}
+      <linearGradient id={`${uid}-sil`} x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stopColor="#262E3B" />
+        <stop offset="50%" stopColor="#1E2530" />
+        <stop offset="100%" stopColor="#171C24" />
+      </linearGradient>
+
+      {/* Otot tidak aktif (slate metalik) */}
+      <linearGradient id={`${uid}-idle`} x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#8592A6" stopOpacity="0.58" />
+        <stop offset="100%" stopColor="#5C6778" stopOpacity="0.55" />
+      </linearGradient>
+
+      {/* Primer (Anatomical Crimson-Coral 3D) */}
+      <linearGradient id={`${uid}-primary`} x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#FF7167" />
+        <stop offset="55%" stopColor="#EF4444" />
+        <stop offset="100%" stopColor="#B91C1C" />
+      </linearGradient>
+
+      {/* Sekunder (Coral-Amber hangat) */}
+      <linearGradient id={`${uid}-secondary`} x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#FDBA74" />
+        <stop offset="60%" stopColor="#F97316" />
+        <stop offset="100%" stopColor="#C2410C" />
+      </linearGradient>
+
+      {/* Heatmap gradients */}
+      <linearGradient id={`${uid}-heat-under`} x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#60A5FA" />
+        <stop offset="100%" stopColor="#2563EB" />
+      </linearGradient>
+      <linearGradient id={`${uid}-heat-optimal`} x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#34D399" />
+        <stop offset="100%" stopColor="#059669" />
+      </linearGradient>
+      <linearGradient id={`${uid}-heat-high`} x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#FB7185" />
+        <stop offset="100%" stopColor="#E11D48" />
+      </linearGradient>
+
+      <filter id={`${uid}-glow`} x="-15%" y="-15%" width="130%" height="130%">
+        <feGaussianBlur stdDeviation="2.4" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+    </defs>
+  );
+
+  const renderFigure = (side: 'front' | 'back') => {
+    const silhouetteD = side === 'front' ? FRONT_SILHOUETTE_PATH : BACK_SILHOUETTE_PATH;
+    const groups = side === 'front' ? frontGroups : backGroups;
+    const interactive = Boolean(onSelectMuscle);
+
+    return (
+      <div className="elevated-card rounded-2xl p-3 flex flex-col items-center">
+        <span className="text-[11px] font-semibold text-secondary mb-1.5">
+          {side === 'front' ? 'Tampak Depan' : 'Tampak Belakang'}
+        </span>
+        <svg
+          viewBox={MUSCLE_MAP_VIEWBOX}
+          className={`w-full h-auto select-none ${
+            view === 'both'
+              ? compact
+                ? 'max-w-[175px]'
+                : 'max-w-[195px]'
+              : 'max-w-[260px]'
+          }`}
+          aria-hidden={!interactive}
+          aria-label={interactive ? `Peta Otot Interaktif ${side === 'front' ? 'Depan' : 'Belakang'}` : undefined}
+        >
+          {renderSvgDefs()}
+
+          {/* Siluet Tubuh */}
+          <path
+            d={silhouetteD}
+            fill={`url(#${uid}-sil)`}
+            stroke="#334155"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+
+          {/* Grup Otot Anatomis */}
+          {groups.map(([muscle, items]) => {
+            const st = getMuscleState(muscle);
+            const isHighlighted = hoveredMuscle === muscle || selectedMuscle === muscle;
+            const shouldGlow = isHighlighted || st === 'primary' || st === 'heat_optimal' || st === 'heat_high';
+
+            return (
+              <g
+                key={`${side}-${muscle}`}
+                onMouseEnter={() => setHoveredMuscle(muscle)}
+                onMouseLeave={() => setHoveredMuscle((curr) => (curr === muscle ? null : curr))}
+                onClick={interactive ? () => onSelectMuscle!(muscle) : undefined}
+                onKeyDown={
+                  interactive
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectMuscle!(muscle);
+                        }
+                      }
+                    : undefined
+                }
+                tabIndex={interactive ? 0 : undefined}
+                role={interactive ? 'button' : undefined}
+                aria-label={
+                  interactive
+                    ? `${getMuscleLabel(muscle)} (${MUSCLE_ANATOMY_SUBTITLES[muscle]})`
+                    : undefined
+                }
+                aria-pressed={interactive && selectedMuscle === muscle ? true : undefined}
+                className={
+                  interactive
+                    ? 'cursor-pointer transition-all duration-150 focus:outline-none'
+                    : 'transition-all duration-150'
+                }
+                style={{
+                  filter: isHighlighted
+                    ? `url(#${uid}-glow)`
+                    : shouldGlow
+                      ? 'drop-shadow(0 0 1.5px rgba(239,68,68,0.22))'
+                      : undefined,
+                  opacity:
+                    hoveredMuscle && hoveredMuscle !== muscle && st === 'idle' ? 0.52 : 1,
+                }}
+              >
+                {items.map((item) => (
+                  <path
+                    key={item.id}
+                    d={item.d}
+                    fill={fillUrlFor(muscle)}
+                    stroke={strokeFor(muscle, isHighlighted)}
+                    strokeWidth={isHighlighted ? 1.8 : 1.05}
+                    strokeLinejoin="round"
+                  />
+                ))}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    );
+  };
+
+  const badge = inspectedMuscle ? renderBadgeInfo(inspectedMuscle) : null;
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        {/* Tampak Depan */}
-        <div className="elevated-card rounded-xl p-3 flex flex-col items-center">
-          <span className="text-xs font-medium text-secondary mb-2">Tampak Depan</span>
-          <svg
-            viewBox="0 0 200 310"
-            className="w-full max-w-[165px] h-auto"
-            aria-hidden={!onSelectMuscle}
-            aria-label={onSelectMuscle ? 'Peta Otot Tampak Depan' : undefined}
-          >
-            <path d={bodySilhouettePath} fill="var(--bg-elevated)" stroke="var(--border-subtle)" strokeWidth="1.2" />
-            <circle cx="100" cy="24" r="14" fill="var(--bg-surface)" stroke="var(--border-subtle)" strokeWidth="1" />
-            {/* Traps Front */}
-            <path d="M88,48 L66,56 L86,58 Z" {...muscleProps('traps')} />
-            <path d="M112,48 L134,56 L114,58 Z" {...muscleProps('traps')} />
-            {/* Upper Chest */}
-            <path d="M68,61 Q84,56 99,61 L99,73 L67,72 Z" {...muscleProps('upper_chest')} />
-            <path d="M132,61 Q116,56 101,61 L101,73 L133,72 Z" {...muscleProps('upper_chest')} />
-            {/* Mid/Lower Chest */}
-            <path d="M67,74 L99,75 L99,94 Q80,96 68,88 Z" {...muscleProps('chest')} />
-            <path d="M133,74 L101,75 L101,94 Q120,96 132,88 Z" {...muscleProps('chest')} />
-            {/* Front Delts */}
-            <ellipse cx="61" cy="68" rx="6.5" ry="10.5" {...muscleProps('front_delts')} />
-            <ellipse cx="139" cy="68" rx="6.5" ry="10.5" {...muscleProps('front_delts')} />
-            {/* Side Delts */}
-            <path d="M47,65 Q43,77 48,86 L54,82 Q52,73 53,64 Z" {...muscleProps('side_delts')} />
-            <path d="M153,65 Q157,77 152,86 L146,82 Q148,73 147,64 Z" {...muscleProps('side_delts')} />
-            {/* Biceps */}
-            <ellipse cx="51" cy="103" rx="7" ry="16" {...muscleProps('biceps')} />
-            <ellipse cx="149" cy="103" rx="7" ry="16" {...muscleProps('biceps')} />
-            {/* Forearms */}
-            <path d="M44,123 L56,123 L53,159 L41,158 Z" {...muscleProps('forearms')} />
-            <path d="M156,123 L144,123 L147,159 L159,158 Z" {...muscleProps('forearms')} />
-            {/* Abs */}
-            <rect x="82" y="96" width="17" height="14" rx="3" {...muscleProps('abs')} />
-            <rect x="101" y="96" width="17" height="14" rx="3" {...muscleProps('abs')} />
-            <rect x="82" y="112" width="17" height="14" rx="3" {...muscleProps('abs')} />
-            <rect x="101" y="112" width="17" height="14" rx="3" {...muscleProps('abs')} />
-            <rect x="83" y="128" width="16" height="14" rx="3" {...muscleProps('abs')} />
-            <rect x="101" y="128" width="16" height="14" rx="3" {...muscleProps('abs')} />
-            <path d="M84,144 L116,144 L108,161 L92,161 Z" {...muscleProps('abs')} />
-            {/* Quads */}
-            <path d="M68,160 L96,166 L93,229 L72,225 Q65,194 68,160 Z" {...muscleProps('quads')} />
-            <path d="M132,160 L104,166 L107,229 L128,225 Q135,194 132,160 Z" {...muscleProps('quads')} />
-            {/* Calves */}
-            <path d="M74,241 L90,241 L87,291 L76,291 Z" {...muscleProps('calves')} />
-            <path d="M126,241 L110,241 L113,291 L124,291 Z" {...muscleProps('calves')} />
-          </svg>
+      {/* Toolbar: Info Otot Aktif + Toggle View Depan/Belakang */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="elevated-card rounded-xl px-3 py-2 flex items-center gap-2.5 min-w-0 flex-1">
+          <Sparkles className="w-4 h-4 text-[#EF4444] shrink-0" />
+          {inspectedMuscle && badge ? (
+            <div className="min-w-0 flex-1 flex flex-wrap items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <div className="text-xs font-bold truncate">
+                  {getMuscleLabel(inspectedMuscle)}
+                </div>
+                <div className="text-[11px] text-secondary truncate">
+                  {MUSCLE_ANATOMY_SUBTITLES[inspectedMuscle]}
+                </div>
+              </div>
+              <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 ${badge.cls}`}>
+                {badge.text}
+              </span>
+            </div>
+          ) : (
+            <span className="text-xs text-secondary truncate">
+              {onSelectMuscle
+                ? 'Sentuh atau arahkan kursor ke otot pada gambar'
+                : 'Arahkan kursor / sentuh otot untuk melihat detail'}
+            </span>
+          )}
         </div>
 
-        {/* Tampak Belakang */}
-        <div className="elevated-card rounded-xl p-3 flex flex-col items-center">
-          <span className="text-xs font-medium text-secondary mb-2">Tampak Belakang</span>
-          <svg
-            viewBox="0 0 200 310"
-            className="w-full max-w-[165px] h-auto"
-            aria-hidden={!onSelectMuscle}
-            aria-label={onSelectMuscle ? 'Peta Otot Tampak Belakang' : undefined}
-          >
-            <path d={bodySilhouettePath} fill="var(--bg-elevated)" stroke="var(--border-subtle)" strokeWidth="1.2" />
-            <circle cx="100" cy="24" r="14" fill="var(--bg-surface)" stroke="var(--border-subtle)" strokeWidth="1" />
-            {/* Traps (terpisah rapi di atas mid-back) */}
-            <path d="M87,47 L113,47 L130,61 L100,74 L70,61 Z" {...muscleProps('traps')} />
-            {/* Rear Delts */}
-            <ellipse cx="60" cy="68" rx="6.5" ry="10" {...muscleProps('rear_delts')} />
-            <ellipse cx="140" cy="68" rx="6.5" ry="10" {...muscleProps('rear_delts')} />
-            {/* Side Delts */}
-            <path d="M47,65 Q43,77 48,86 L53,82 Q51,73 52,64 Z" {...muscleProps('side_delts')} />
-            <path d="M153,65 Q157,77 152,86 L147,82 Q149,73 148,64 Z" {...muscleProps('side_delts')} />
-            {/* Mid Back / Rhomboids */}
-            <rect x="83" y="76" width="34" height="27" rx="5" {...muscleProps('mid_back')} />
-            {/* Lats */}
-            <path d="M64,74 L81,82 L84,126 L68,118 Q60,96 64,74 Z" {...muscleProps('lats')} />
-            <path d="M136,74 L119,82 L116,126 L132,118 Q140,96 136,74 Z" {...muscleProps('lats')} />
-            {/* Lower Back */}
-            <path d="M83,106 L117,106 L113,144 L87,144 Z" {...muscleProps('lower_back')} />
-            {/* Triceps */}
-            <ellipse cx="51" cy="101" rx="7.5" ry="17" {...muscleProps('triceps')} />
-            <ellipse cx="149" cy="101" rx="7.5" ry="17" {...muscleProps('triceps')} />
-            {/* Forearms Back */}
-            <path d="M44,123 L56,123 L53,159 L41,158 Z" {...muscleProps('forearms')} />
-            <path d="M156,123 L144,123 L147,159 L159,158 Z" {...muscleProps('forearms')} />
-            {/* Glutes */}
-            <path d="M69,146 L99,148 L98,178 Q80,184 68,172 Z" {...muscleProps('glutes')} />
-            <path d="M131,146 L101,148 L102,178 Q120,184 132,172 Z" {...muscleProps('glutes')} />
-            {/* Hamstrings */}
-            <path d="M69,181 L96,181 L94,229 L72,225 Z" {...muscleProps('hamstrings')} />
-            <path d="M131,181 L104,181 L106,229 L128,225 Z" {...muscleProps('hamstrings')} />
-            {/* Calves */}
-            <path d="M72,240 L92,240 L89,291 L75,291 Z" {...muscleProps('calves')} />
-            <path d="M128,240 L108,240 L111,291 L125,291 Z" {...muscleProps('calves')} />
-          </svg>
+        {/* View Zoom Switcher */}
+        <div className="elevated-card p-1 rounded-xl flex items-center gap-1 shrink-0">
+          {(
+            [
+              ['both', '2 Sisi'],
+              ['front', 'Depan'],
+              ['back', 'Belakang'],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+              className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+                view === v ? 'bg-[var(--btn-primary-bg)] text-white' : 'text-secondary'
+              }`}
+            >
+              {v === 'both' && <Eye className="w-3 h-3 hidden sm:inline" />}
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
+      </div>
+
+      {/* Canvas Siluet Anatomi */}
+      <div className={view === 'both' ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-1'}>
+        {(view === 'both' || view === 'front') && renderFigure('front')}
+        {(view === 'both' || view === 'back') && renderFigure('back')}
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-3 text-xs text-secondary">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-sm bg-[#2563EB] inline-block" />
-          Otot Primer ({primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ') || '-'})
-        </span>
-        {secondaryMuscles.length > 0 && (
+      {mode === 'exercise' ? (
+        <div className="flex flex-wrap items-center gap-3 text-xs text-secondary">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-[#D97706] inline-block" />
-            Otot Sekunder ({secondaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')})
+            <span className="w-3 h-3 rounded-sm bg-[#EF4444] inline-block" />
+            Otot Primer ({primaryMuscles.map((m) => getMuscleLabel(m)).join(', ') || '-'})
           </span>
-        )}
-      </div>
+          {secondaryMuscles.length > 0 && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-[#F97316] inline-block" />
+              Otot Sekunder ({secondaryMuscles.map((m) => getMuscleLabel(m)).join(', ')})
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 text-xs text-secondary">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-sm bg-[#3B82F6] inline-block" />
+            &lt; 10 set (Kurang)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-sm bg-[#10B981] inline-block" />
+            10–20 set (Optimal)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-sm bg-[#F43F5E] inline-block" />
+            &gt; 20 set (Tinggi)
+          </span>
+        </div>
+      )}
     </div>
   );
 }

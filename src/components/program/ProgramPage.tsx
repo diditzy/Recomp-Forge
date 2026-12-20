@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import type {
   UserProfile,
   WorkoutTemplate,
 } from '../../types/domain';
+import { MuscleMapSvg } from '../muscle/MuscleMapSvg';
 
 interface ProgramPageProps {
   profile: UserProfile;
@@ -61,6 +63,7 @@ export function ProgramPage({
   // Catalog filters (terpisah dari pickerSearch)
   const [catalogSearch, setCatalogSearch] = useState('');
   const [muscleFilter, setMuscleFilter] = useState<MuscleGroup | 'all'>('all');
+  const [showCatalogMap, setShowCatalogMap] = useState(false);
 
   useEscapeKey(showAddPicker, () => setShowAddPicker(false));
 
@@ -86,6 +89,14 @@ export function ProgramPage({
     () => calculateTemplateRotationVolume(templates, templateExercises, exercises, false),
     [templates, templateExercises, exercises],
   );
+
+  const rotationVolumeMap = useMemo(() => {
+    const out: Partial<Record<MuscleGroup, number>> = {};
+    for (const r of rotationVolume) {
+      out[r.muscle] = r.sets;
+    }
+    return out;
+  }, [rotationVolume]);
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -411,34 +422,54 @@ export function ProgramPage({
             </section>
           )}
 
-          {/* Ringkasan Volume Otot 1 Rotasi Penuh */}
-          <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
-            <div>
-              <h2 className="text-base font-bold">Distribusi Volume per Rotasi ULPPL (5 Sesi)</h2>
-              <p className="text-xs text-secondary">
-                Primer = 1.0 set · Sekunder = 0.5 set · Zona optimal intermediate: 10–20 set/otot.
-              </p>
+          {/* Ringkasan Volume Otot + Peta Heatmap 1 Rotasi Penuh */}
+          <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold">Distribusi Volume per Rotasi ULPPL (5 Sesi)</h2>
+                <p className="text-xs text-secondary">
+                  Primer = 1.0 set · Sekunder = 0.5 set · Ketuk otot pada gambar untuk membuka gerakan terkait di Katalog.
+                </p>
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {rotationVolume.map((row) => (
-                <div
-                  key={row.muscle}
-                  className="elevated-card rounded-xl p-3 flex items-center justify-between gap-2"
-                >
-                  <span className="text-xs font-semibold truncate">{row.label}</span>
-                  <span
-                    className={`font-mono-num text-xs font-bold px-2 py-0.5 rounded-md shrink-0 ${
-                      row.zone === 'optimal'
-                        ? 'bg-[#10B981]/15 text-[var(--ink-emerald)]'
-                        : row.zone === 'high'
-                          ? 'bg-[#F59E0B]/15 text-[var(--ink-amber)]'
-                          : 'bg-[var(--bg-surface)] text-secondary'
-                    }`}
+            <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-4 items-start">
+              <MuscleMapSvg
+                mode="heatmap"
+                compact
+                volumeByMuscle={rotationVolumeMap}
+                onSelectMuscle={(m) => {
+                  setMuscleFilter(m);
+                  setShowCatalogMap(true);
+                  setViewMode('catalog');
+                }}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {rotationVolume.map((row) => (
+                  <button
+                    key={row.muscle}
+                    type="button"
+                    onClick={() => {
+                      setMuscleFilter(row.muscle);
+                      setShowCatalogMap(true);
+                      setViewMode('catalog');
+                    }}
+                    className="elevated-card rounded-xl p-3 flex items-center justify-between gap-2 text-left hover:border-[#3B82F6]/60 transition-colors"
                   >
-                    {row.sets} set
-                  </span>
-                </div>
-              ))}
+                    <span className="text-xs font-semibold truncate">{row.label}</span>
+                    <span
+                      className={`font-mono-num text-xs font-bold px-2 py-0.5 rounded-md shrink-0 ${
+                        row.zone === 'optimal'
+                          ? 'bg-[#10B981]/15 text-[var(--ink-emerald)]'
+                          : row.zone === 'high'
+                            ? 'bg-[#F59E0B]/15 text-[var(--ink-amber)]'
+                            : 'bg-[var(--bg-surface)] text-secondary'
+                      }`}
+                    >
+                      {row.sets} set
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           </section>
         </div>
@@ -471,7 +502,50 @@ export function ProgramPage({
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              aria-pressed={showCatalogMap}
+              onClick={() => setShowCatalogMap((v) => !v)}
+              className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 ${
+                showCatalogMap
+                  ? 'border-[#3B82F6] bg-[#3B82F6]/15 text-[var(--ink-blue)]'
+                  : 'surface-card text-secondary hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Peta Otot Filter</span>
+            </button>
           </div>
+
+          {showCatalogMap && (
+            <div className="surface-card rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold">
+                  Filter Otot Interaktif{' '}
+                  {muscleFilter !== 'all' ? `— ${getMuscleLabel(muscleFilter)}` : ''}
+                </span>
+                {muscleFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setMuscleFilter('all')}
+                    className="text-xs font-semibold text-[var(--ink-blue)] hover:underline"
+                  >
+                    Tampilkan Semua Otot
+                  </button>
+                )}
+              </div>
+              <MuscleMapSvg
+                mode="exercise"
+                compact
+                primaryMuscles={muscleFilter === 'all' ? [] : [muscleFilter]}
+                selectedMuscle={muscleFilter === 'all' ? null : muscleFilter}
+                onSelectMuscle={(m) =>
+                  setMuscleFilter((curr) => (curr === m ? 'all' : m))
+                }
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {filteredCatalog.map((ex) => (

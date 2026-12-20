@@ -1,4 +1,5 @@
-import { AlertTriangle, Award, CheckCircle2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Award, CheckCircle2, Dumbbell, X } from 'lucide-react';
 import {
   CartesianGrid,
   Line,
@@ -8,9 +9,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { getMuscleLabel } from '../../data/seedExercises';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { computeExercisePRs } from '../../lib/progression';
-import type { Exercise, WorkoutSession, WorkoutSet } from '../../types/domain';
+import type { Exercise, MuscleGroup, WorkoutSession, WorkoutSet } from '../../types/domain';
 import { MuscleMapSvg } from '../muscle/MuscleMapSvg';
 
 interface ExerciseDetailDrawerProps {
@@ -30,12 +32,34 @@ export function ExerciseDetailDrawer({
   onClose,
   onSelectExercise,
 }: ExerciseDetailDrawerProps) {
+  const [inspectedMuscle, setInspectedMuscle] = useState<MuscleGroup | null>(null);
   const prs = computeExercisePRs(exercise.id, sessions, sets);
   useEscapeKey(true, onClose);
+
+  useEffect(() => {
+    setInspectedMuscle(null);
+  }, [exercise.id]);
 
   const swapExercises = exercise.swapIds
     .map((id) => allExercises.find((e) => e.id === id))
     .filter((e): e is Exercise => Boolean(e));
+
+  const relatedByInspectedMuscle = useMemo(() => {
+    if (!inspectedMuscle) return [];
+    return allExercises
+      .filter(
+        (e) =>
+          e.id !== exercise.id &&
+          (e.primaryMuscles.includes(inspectedMuscle) ||
+            e.secondaryMuscles.includes(inspectedMuscle)),
+      )
+      .sort((a, b) => {
+        const aPrim = a.primaryMuscles.includes(inspectedMuscle) ? 0 : 1;
+        const bPrim = b.primaryMuscles.includes(inspectedMuscle) ? 0 : 1;
+        return aPrim - bPrim;
+      })
+      .slice(0, 4);
+  }, [allExercises, exercise.id, inspectedMuscle]);
 
   return (
     <div
@@ -73,13 +97,54 @@ export function ExerciseDetailDrawer({
           </button>
         </div>
 
-        {/* Peta Otot */}
-        <div className="space-y-2">
-          <h3 className="text-sm font-bold">Peta Otot Target</h3>
+        {/* Peta Otot Interaktif */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold">Peta Otot Target</h3>
+            <span className="text-[11px] text-secondary">Ketuk otot untuk eksplor gerakan</span>
+          </div>
           <MuscleMapSvg
+            mode="exercise"
+            compact
             primaryMuscles={exercise.primaryMuscles}
             secondaryMuscles={exercise.secondaryMuscles}
+            selectedMuscle={inspectedMuscle}
+            onSelectMuscle={(m) => setInspectedMuscle((curr) => (curr === m ? null : m))}
           />
+
+          {inspectedMuscle && (
+            <div className="elevated-card rounded-xl p-3 space-y-2 border-[#3B82F6]/35">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold flex items-center gap-1.5">
+                  <Dumbbell className="w-3.5 h-3.5 text-[var(--ink-blue)]" />
+                  <span>Gerakan untuk {getMuscleLabel(inspectedMuscle)}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInspectedMuscle(null)}
+                  className="text-[11px] text-secondary hover:text-[var(--ink-primary)]"
+                >
+                  Tutup
+                </button>
+              </div>
+              {relatedByInspectedMuscle.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {relatedByInspectedMuscle.map((rel) => (
+                    <button
+                      key={rel.id}
+                      type="button"
+                      onClick={() => onSelectExercise(rel)}
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg surface-card text-xs font-semibold hover:border-[#3B82F6]/60"
+                    >
+                      {rel.name}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-secondary">Belum ada gerakan lain di katalog.</p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Form Cues */}
