@@ -1,18 +1,22 @@
 import { VALID_MUSCLE_GROUPS } from '../data/seedExercises';
-import { LOCAL_DEFAULT_USER_ID } from '../data/seedTemplates';
+import { DEFAULT_WEEKLY_SCHEDULE, LOCAL_DEFAULT_USER_ID } from '../data/seedTemplates';
 import { db, type RecompForgeDB } from '../db/dexie';
 import { migrateLocalOwnerToCloudUser } from '../db/repository';
 import type {
   BodyMetric,
+  DateOverrideMap,
   Exercise,
   MuscleGroup,
+  SessionPhoto,
   SyncTableName,
   TemplateExercise,
   UserProfile,
+  WeeklyScheduleMap,
   WorkoutSession,
   WorkoutSet,
   WorkoutTemplate,
 } from '../types/domain';
+import { isSafeImageDataUrl } from './photoUtils';
 import { getSupabaseClient } from './supabase';
 
 const TABLE_ORDER: SyncTableName[] = [
@@ -23,6 +27,7 @@ const TABLE_ORDER: SyncTableName[] = [
   'workout_sessions',
   'workout_sets',
   'body_metrics',
+  'session_photos',
 ];
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -43,8 +48,39 @@ function parseTimestampMs(iso: string | null | undefined): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
-function toSnakeProfile(p: UserProfile) {
-  return {
+function isMissingSchemaError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  if (err.code === 'PGRST204' || err.code === 'PGRST205' || err.code === '42703' || err.code === '42P01') {
+    return true;
+  }
+  const msg = err.message ?? '';
+  return /schema cache|does not exist|Could not find/i.test(msg);
+}
+
+function safeWeeklySchedule(raw: unknown): WeeklyScheduleMap | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: WeeklyScheduleMap = { ...DEFAULT_WEEKLY_SCHEDULE };
+  for (const k of ['1', '2', '3', '4', '5', '6', '7']) {
+    if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
+    const val = obj[k];
+    out[k] = typeof val === 'string' && UUID_REGEX.test(val) ? val : null;
+  }
+  return out;
+}
+
+function safeDateOverrides(raw: unknown): DateOverrideMap | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: DateOverrideMap = {};
+  for (const [k, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
+    out[k] = typeof val === 'string' && UUID_REGEX.test(val) ? val : null;
+  }
+  return out;
+}
+
+function toSnakeProfile(p: UserProfile, includeCalendarCols = true) {
+  const base: Record<string, unknown> = {
     id: p.id,
     weight_kg: p.weightKg,
     height_cm: p.heightCm,
@@ -66,9 +102,15 @@ function toSnakeProfile(p: UserProfile) {
     updated_at: p.updatedAt,
     deleted_at: p.deletedAt,
   };
+  if (includeCalendarCols) {
+    base.schedule_mode = p.scheduleMode ?? 'calendar';
+    base.weekly_schedule = p.weeklySchedule ?? DEFAULT_WEEKLY_SCHEDULE;
+    base.date_overrides = p.dateOverrides ?? {};
+  }
+  return base;
 }
 
-function fromSnakeProfile(r: Record<string, unknown>): UserProfile | null {
+function fromSnakeProfile(r: Record<string, unknown>, local?: UserProfile): UserProfile | null {
   const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
   if (!id) return null;
   return {
@@ -92,6 +134,12 @@ function fromSnakeProfile(r: Record<string, unknown>): UserProfile | null {
     lastDeloadAt: typeof r.last_deload_at === 'string' ? r.last_deload_at : null,
     soundEnabled: r.sound_enabled !== false,
     vibrationEnabled: r.vibration_enabled !== false,
+    scheduleMode:
+      r.schedule_mode === 'rolling' || r.schedule_mode === 'calendar'
+        ? r.schedule_mode
+        : local?.scheduleMode ?? 'calendar',
+    weeklySchedule: safeWeeklySchedule(r.weekly_schedule) ?? local?.weeklySchedule ?? { ...DEFAULT_WEEKLY_SCHEDULE },
+    dateOverrides: safeDateOverrides(r.date_overrides) ?? local?.dateOverrides ?? {},
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
     deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
@@ -349,6 +397,46 @@ function fromSnakeMetric(r: Record<string, unknown>): BodyMetric | null {
   };
 }
 
+function toSnakeSessionPhoto(p: SessionPhoto, cloudUserId: string) {
+  return {
+    id: p.id,
+    user_id: cloudUserId,
+    session_id: p.sessionId,
+    recorded_date: p.recordedDate,
+    caption: p.caption,
+    mime_type: p.mimeType,
+    data_url: p.dataUrl,
+    width: p.width,
+    height: p.height,
+    size_bytes: p.sizeBytes,
+    created_at: p.createdAt,
+    updated_at: p.updatedAt,
+    deleted_at: p.deletedAt,
+  };
+}
+
+function fromSnakeSessionPhoto(r: Record<string, unknown>): SessionPhoto | null {
+  const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
+  const userId = typeof r.user_id === 'string' ? r.user_id : '';
+  const recordedDate = typeof r.recorded_date === 'string' ? r.recorded_date : '';
+  if (!id || !userId || !recordedDate || !isSafeImageDataUrl(r.data_url)) return null;
+  return {
+    id,
+    userId,
+    sessionId: typeof r.session_id === 'string' && UUID_REGEX.test(r.session_id) ? r.session_id : null,
+    recordedDate,
+    caption: typeof r.caption === 'string' ? r.caption : null,
+    mimeType: r.mime_type === 'image/webp' ? 'image/webp' : 'image/jpeg',
+    dataUrl: r.data_url,
+    width: safeNum(r.width, 720),
+    height: safeNum(r.height, 720),
+    sizeBytes: safeNum(r.size_bytes, 50000),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  };
+}
+
 export interface SyncRunResult {
   pushed: number;
   pulled: number;
@@ -402,7 +490,12 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
           .order('updated_at', { ascending: true })
           .range(offset, offset + pageSize - 1);
 
-        if (error) throw new Error(`Pull ${tableName}: ${error.message}`);
+        if (error) {
+          if (tableName === 'session_photos' && isMissingSchemaError(error)) {
+            return;
+          }
+          throw new Error(`Pull ${tableName}: ${error.message}`);
+        }
         if (!data || data.length === 0) break;
 
         for (const row of data as Record<string, unknown>[]) {
@@ -411,9 +504,10 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
           if (serverMs > maxServerUpdatedMs) maxServerUpdatedMs = serverMs;
 
           if (tableName === 'profiles') {
-            const mapped = fromSnakeProfile(row);
+            const rowId = typeof row.id === 'string' ? row.id : '';
+            const local = rowId ? await targetDb.profiles.get(rowId) : undefined;
+            const mapped = fromSnakeProfile(row, local);
             if (!mapped || mapped.id !== cloudUserId) continue;
-            const local = await targetDb.profiles.get(mapped.id);
             if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
               await targetDb.profiles.put(mapped);
               pulled++;
@@ -471,6 +565,14 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
             const local = await targetDb.body_metrics.get(mapped.id);
             if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
               await targetDb.body_metrics.put(mapped);
+              pulled++;
+            }
+          } else if (tableName === 'session_photos') {
+            const mapped = fromSnakeSessionPhoto(row);
+            if (!mapped || mapped.userId !== cloudUserId) continue;
+            const local = await targetDb.session_photos.get(mapped.id);
+            if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
+              await targetDb.session_photos.put(mapped);
               pulled++;
             }
           }
@@ -538,6 +640,12 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
             recordsToPush.push(toSnakeMetric(rec, cloudUserId));
             validOwner = true;
           }
+        } else if (tableName === 'session_photos') {
+          const rec = await targetDb.session_photos.get(q.recordId);
+          if (rec && (rec.userId === cloudUserId || rec.userId === LOCAL_DEFAULT_USER_ID)) {
+            recordsToPush.push(toSnakeSessionPhoto(rec, cloudUserId));
+            validOwner = true;
+          }
         }
 
         if (validOwner) {
@@ -546,7 +654,22 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
       }
 
       if (recordsToPush.length > 0) {
-        const { error } = await client.from(tableName).upsert(recordsToPush, { onConflict: 'id' });
+        let { error } = await client.from(tableName).upsert(recordsToPush, { onConflict: 'id' });
+        if (error && tableName === 'profiles' && isMissingSchemaError(error)) {
+          const legacyProfiles = recordsToPush.map((rec) => {
+            const copy = { ...rec };
+            delete copy.schedule_mode;
+            delete copy.weekly_schedule;
+            delete copy.date_overrides;
+            return copy;
+          });
+          const retry = await client.from('profiles').upsert(legacyProfiles, { onConflict: 'id' });
+          error = retry.error;
+        }
+        if (error && tableName === 'session_photos' && isMissingSchemaError(error)) {
+          // Schema foto belum dijalankan di Supabase — jangan gagalkan sync data utama
+          continue;
+        }
         if (error) {
           // Tangani konflik unique (user_id, recorded_date) pada body_metrics
           if (tableName === 'body_metrics' && error.code === '23505') {

@@ -2,20 +2,30 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck,
+  CalendarDays,
+  Camera,
   Check,
   Clock,
+  Coffee,
   Dumbbell,
   Play,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { saveBodyMetric, startWorkoutSession, toggleDeloadMode } from '../../db/repository';
+import {
+  saveBodyMetric,
+  setDateScheduleOverride,
+  startWorkoutSession,
+  toggleDeloadMode,
+} from '../../db/repository';
+import { buildWeekStrip, formatIndonesianDate } from '../../lib/calendarSchedule';
 import { getLocalDateString } from '../../lib/date';
 import { detectDeloadNeed, getEffectiveTargetSets } from '../../lib/recompEngine';
 import { resolveNextRollingTemplate } from '../../lib/rollingSchedule';
 import type {
   BodyMetric,
   Exercise,
+  SessionPhoto,
   TemplateExercise,
   UserProfile,
   WorkoutSession,
@@ -23,6 +33,7 @@ import type {
   WorkoutTemplate,
 } from '../../types/domain';
 import { ActiveSessionView } from '../gym/ActiveSessionView';
+import { PhotoCaptureControl } from '../photos/PhotoCaptureControl';
 
 interface TodayPageProps {
   profile: UserProfile;
@@ -32,10 +43,12 @@ interface TodayPageProps {
   sessions: WorkoutSession[];
   sets: WorkoutSet[];
   bodyMetrics: BodyMetric[];
+  sessionPhotos: SessionPhoto[];
   onStartRestTimer: (seconds: number, exerciseName: string) => void;
   onStopRestTimer: () => void;
   onOpenExerciseDetail: (ex: Exercise) => void;
   onOpenProgramTab: () => void;
+  onOpenCalendarTab: () => void;
 }
 
 export function TodayPage({
@@ -46,10 +59,12 @@ export function TodayPage({
   sessions,
   sets,
   bodyMetrics,
+  sessionPhotos,
   onStartRestTimer,
   onStopRestTimer,
   onOpenExerciseDetail,
   onOpenProgramTab,
+  onOpenCalendarTab,
 }: TodayPageProps) {
   const [viewingActiveSession, setViewingActiveSession] = useState(true);
   const [checkinSaved, setCheckinSaved] = useState(false);
@@ -86,6 +101,24 @@ export function TodayPage({
     [templates, sessions],
   );
 
+  const weekStrip = useMemo(
+    () => buildWeekStrip(todayStr, profile, templates, sessions, sessionPhotos, todayStr),
+    [todayStr, profile, templates, sessions, sessionPhotos],
+  );
+  const [inspectedDateStr, setInspectedDateStr] = useState(todayStr);
+  const inspectedDay =
+    weekStrip.find((d) => d.dateStr === inspectedDateStr) ??
+    weekStrip.find((d) => d.isToday) ??
+    weekStrip[0];
+
+  const scheduleMode = profile.scheduleMode ?? 'calendar';
+  const activeTpl =
+    scheduleMode === 'calendar'
+      ? (inspectedDay?.plannedTemplate ?? null)
+      : inspectedDay?.isToday
+        ? rolling.nextTemplate
+        : (inspectedDay?.plannedTemplate ?? null);
+
   const deloadAlert = useMemo(
     () => detectDeloadNeed(sessions, sets, exercises, profile),
     [sessions, sets, exercises, profile],
@@ -112,7 +145,7 @@ export function TodayPage({
     );
   }
 
-  const nextTpl = rolling.nextTemplate;
+  const nextTpl = activeTpl;
   const nextExercises = nextTpl
     ? templateExercises
         .filter((te) => te.templateId === nextTpl.id)
@@ -153,23 +186,90 @@ export function TodayPage({
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Hari Ini</h1>
           <p className="text-sm text-secondary mt-0.5">
-            Jadwal rolling ULPPL — lanjut dari sesi terakhir tanpa takut jadwal bolong.
+            {scheduleMode === 'calendar'
+              ? 'Jadwal mingguan terikat hari & tanggal — fleksibel tukar sesi atau Rest Day kapan saja.'
+              : 'Jadwal rolling ULPPL — lanjut dari sesi terakhir tanpa takut jadwal bolong.'}
           </p>
         </div>
 
-        <div className="elevated-card rounded-xl px-3.5 py-2 flex items-center gap-2.5">
-          <CalendarCheck className="w-4 h-4 text-[var(--ink-emerald)]" />
-          <div className="text-xs">
-            <span className="font-mono-num font-bold text-sm text-[var(--ink-primary)]">
-              {rolling.sessionsLast7Days}
-            </span>
-            <span className="text-secondary">
-              {' '}
-              / {rolling.weeklyTargetMin}–{rolling.weeklyTargetMax} sesi (7 hari)
-            </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenCalendarTab}
+            className="min-h-[42px] px-3 rounded-xl elevated-card text-xs font-bold flex items-center gap-1.5 hover:border-[#3B82F6]/60"
+          >
+            <CalendarDays className="w-4 h-4 text-[var(--ink-blue)]" />
+            <span>Kalender</span>
+          </button>
+
+          <div className="elevated-card rounded-xl px-3.5 py-2 flex items-center gap-2.5">
+            <CalendarCheck className="w-4 h-4 text-[var(--ink-emerald)]" />
+            <div className="text-xs">
+              <span className="font-mono-num font-bold text-sm text-[var(--ink-primary)]">
+                {rolling.sessionsLast7Days}
+              </span>
+              <span className="text-secondary">
+                {' '}
+                / {rolling.weeklyTargetMin}–{rolling.weeklyTargetMax} sesi (7 hari)
+              </span>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Strip Kalender Mingguan (Sen–Min) */}
+      <section className="surface-card rounded-2xl p-3 sm:p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <span className="text-xs font-bold text-secondary">
+            {formatIndonesianDate(inspectedDay?.dateStr ?? todayStr)}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenCalendarTab}
+            className="text-xs font-semibold text-[var(--ink-blue)] hover:underline"
+          >
+            Atur jadwal Sen–Min &amp; Kalender Bulanan
+          </button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+          {weekStrip.map((day) => {
+            const isSelected = day.dateStr === (inspectedDay?.dateStr ?? todayStr);
+            let tone = 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-secondary';
+            if (day.completedSessions.length > 0) {
+              tone = 'bg-[#10B981]/15 border-[#10B981]/45 text-[var(--ink-emerald)]';
+            } else if (day.isToday && !day.isRestDay) {
+              tone = 'bg-[#3B82F6]/15 border-[#3B82F6]/60 text-[var(--ink-blue)]';
+            } else if (day.isToday && day.isRestDay) {
+              tone = 'bg-[#F59E0B]/12 border-[#F59E0B]/45 text-[var(--ink-amber)]';
+            } else if (!day.isRestDay) {
+              tone = 'bg-[#3B82F6]/8 border-[#3B82F6]/25 text-[var(--ink-primary)]';
+            }
+            return (
+              <button
+                key={day.dateStr}
+                type="button"
+                onClick={() => setInspectedDateStr(day.dateStr)}
+                aria-pressed={isSelected}
+                aria-label={`${day.weekdayFull} ${day.dayNumber}`}
+                className={`min-h-[58px] p-1.5 rounded-xl border flex flex-col items-center justify-between transition-colors ${tone} ${
+                  isSelected ? 'ring-2 ring-[#3B82F6]' : ''
+                }`}
+              >
+                <span className="text-[10px] font-bold uppercase">{day.weekdayShort}</span>
+                <span className="text-xs font-mono-num font-extrabold">{day.dayNumber}</span>
+                <span className="text-[9px] font-semibold truncate w-full text-center">
+                  {day.completedSessions.length > 0
+                    ? '✓'
+                    : day.plannedTemplate
+                      ? day.plannedTemplate.name.split(' ')[0]
+                      : 'Rest'}
+                </span>
+                {day.photos.length > 0 && <Camera className="w-2.5 h-2.5 text-[var(--ink-blue)]" />}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Banner Sesi Sedang Berlangsung jika diminimize */}
       {rolling.activeSession && (
@@ -213,14 +313,16 @@ export function TodayPage({
         </div>
       )}
 
-      {/* Hero Sesi Rolling Berikutnya */}
-      {nextTpl && (
+      {/* Hero Sesi Terjadwal atau Rest Day */}
+      {nextTpl ? (
         <section className="surface-card rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#3B82F6]/15 text-[var(--ink-blue)]">
-                  Sesi Rolling #{nextTpl.orderIndex}
+                  {scheduleMode === 'calendar'
+                    ? `${inspectedDay?.weekdayFull ?? 'Hari Ini'} · ${inspectedDay?.isToday ? 'Hari Ini' : inspectedDay?.dateStr}`
+                    : `Sesi Rolling #${nextTpl.orderIndex}`}
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs text-secondary font-mono-num">
                   <Clock className="w-3.5 h-3.5" />~{nextTpl.estimatedDurationMin} menit
@@ -235,7 +337,7 @@ export function TodayPage({
               <p className="text-sm text-secondary">{nextTpl.focusTag}</p>
             </div>
 
-            {!rolling.activeSession && (
+            {!rolling.activeSession && (inspectedDay?.isToday ?? true) && (
               <button
                 type="button"
                 onClick={() => handleStartTemplate(nextTpl.id)}
@@ -283,16 +385,81 @@ export function TodayPage({
                 ? `Sesi terakhir selesai: ${rolling.lastCompletedSession.sessionName} (${(rolling.lastCompletedSession.completedAt ?? rolling.lastCompletedSession.startedAt).slice(0, 10)})`
                 : 'Belum ada riwayat sesi. Mulai sesi pertama Anda hari ini.'}
             </span>
-            <button
-              type="button"
-              onClick={onOpenProgramTab}
-              className="text-[var(--ink-blue)] font-semibold hover:underline min-h-[36px] px-1"
-            >
-              Pilih sesi lain / edit program
-            </button>
+            <div className="flex items-center gap-2">
+              {scheduleMode === 'calendar' && inspectedDay && (
+                <select
+                  aria-label="Tukar sesi hari terpilih"
+                  value={nextTpl.id}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDateScheduleOverride(inspectedDay.dateStr, val === '__rest__' ? null : val);
+                  }}
+                  className="min-h-[36px] px-2.5 rounded-lg elevated-card text-xs font-semibold"
+                >
+                  <option value="__rest__">Ubah ke Rest Day</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={onOpenProgramTab}
+                className="text-[var(--ink-blue)] font-semibold hover:underline min-h-[36px] px-1"
+              >
+                Edit program
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="surface-card rounded-2xl p-5 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#F59E0B]/15 text-[var(--ink-amber)]">
+                {inspectedDay?.weekdayFull ?? 'Hari Ini'} · Rest Day
+              </span>
+              <h2 className="text-xl font-extrabold flex items-center gap-2 pt-1">
+                <Coffee className="w-5 h-5 text-[var(--ink-amber)]" />
+                <span>Hari Istirahat &amp; Pemulihan Otot</span>
+              </h2>
+              <p className="text-xs text-secondary leading-relaxed">
+                Otot tumbuh saat pemulihan. Jaga target protein {profile.proteinTargetG} g/hari, tidur cukup, dan jalan santai 7.000–10.000 langkah.
+              </p>
+            </div>
+            {!rolling.activeSession && inspectedDay && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Tetap mau latihan hari ini"
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setDateScheduleOverride(inspectedDay.dateStr, e.target.value);
+                  }}
+                  className="min-h-[42px] px-3 rounded-xl elevated-card text-xs font-semibold"
+                >
+                  <option value="">Tetap mau latihan?</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      Jadwalkan {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </section>
       )}
+
+      {/* Foto Bukti Hari Ini (Opsional) */}
+      <PhotoCaptureControl
+        recordedDate={inspectedDay?.dateStr ?? todayStr}
+        sessionId={inspectedDay?.completedSessions[0]?.id ?? null}
+        existingPhotos={inspectedDay?.photos ?? []}
+        title={`Foto Bukti (${inspectedDay?.isToday ? 'Hari Ini' : inspectedDay?.dateStr ?? todayStr})`}
+      />
 
       {/* Grid: Quick Daily Check-in + Sesi Ke-6 Opsional */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

@@ -1,18 +1,22 @@
 import { VALID_MUSCLE_GROUPS } from '../data/seedExercises';
-import { LOCAL_DEFAULT_USER_ID } from '../data/seedTemplates';
+import { DEFAULT_WEEKLY_SCHEDULE, LOCAL_DEFAULT_USER_ID } from '../data/seedTemplates';
 import { db, type RecompForgeDB } from '../db/dexie';
 import { enqueueSync, nowIso } from '../db/repository';
 import type {
   BodyMetric,
+  DateOverrideMap,
   Exercise,
   MuscleGroup,
+  SessionPhoto,
   SyncTableName,
   TemplateExercise,
   UserProfile,
+  WeeklyScheduleMap,
   WorkoutSession,
   WorkoutSet,
   WorkoutTemplate,
 } from '../types/domain';
+import { isSafeImageDataUrl } from './photoUtils';
 
 export interface RecompForgeBackupV1 {
   schemaVersion: 1;
@@ -26,10 +30,11 @@ export interface RecompForgeBackupV1 {
     workout_sessions: WorkoutSession[];
     workout_sets: WorkoutSet[];
     body_metrics: BodyMetric[];
+    session_photos?: SessionPhoto[];
   };
 }
 
-export const MAX_BACKUP_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_BACKUP_BYTES = 25 * 1024 * 1024; // 25 MB (mendukung foto terkompresi opsional)
 
 const ROW_CAPS = {
   profiles: 2,
@@ -39,6 +44,7 @@ const ROW_CAPS = {
   workout_sessions: 10000,
   workout_sets: 100000,
   body_metrics: 10000,
+  session_photos: 500,
 } as const;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -86,6 +92,30 @@ function asStringArray(v: unknown, maxItems = 15, maxLen = 300): string[] {
     .map((s) => s.slice(0, maxLen));
 }
 
+function sanitizeWeeklySchedule(v: unknown): WeeklyScheduleMap {
+  if (!isPlainObject(v)) return { ...DEFAULT_WEEKLY_SCHEDULE };
+  const out: WeeklyScheduleMap = { ...DEFAULT_WEEKLY_SCHEDULE };
+  for (const k of ['1', '2', '3', '4', '5', '6', '7']) {
+    if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+    const raw = v[k];
+    out[k] = raw === null ? null : asUuid(raw) || null;
+  }
+  return out;
+}
+
+function sanitizeDateOverrides(v: unknown): DateOverrideMap {
+  if (!isPlainObject(v)) return {};
+  const out: DateOverrideMap = {};
+  let count = 0;
+  for (const [k, raw] of Object.entries(v)) {
+    if (count >= 400) break;
+    if (!YMD_REGEX.test(k)) continue;
+    out[k] = raw === null ? null : asUuid(raw) || null;
+    count++;
+  }
+  return out;
+}
+
 function sanitizeProfile(r: Record<string, unknown>): UserProfile | null {
   const id = asUuid(r.id);
   if (!id) return null;
@@ -112,6 +142,9 @@ function sanitizeProfile(r: Record<string, unknown>): UserProfile | null {
     lastDeloadAt: asNullableStr(r.lastDeloadAt, 64),
     soundEnabled: r.soundEnabled !== false,
     vibrationEnabled: r.vibrationEnabled !== false,
+    scheduleMode: r.scheduleMode === 'rolling' ? 'rolling' : 'calendar',
+    weeklySchedule: sanitizeWeeklySchedule(r.weeklySchedule),
+    dateOverrides: sanitizeDateOverrides(r.dateOverrides),
     createdAt: asStr(r.createdAt, nowIso(), 64),
     updatedAt: asStr(r.updatedAt, nowIso(), 64),
     deletedAt: asNullableStr(r.deletedAt, 64),
@@ -258,6 +291,27 @@ function sanitizeMetric(r: Record<string, unknown>): BodyMetric | null {
   };
 }
 
+function sanitizeSessionPhoto(r: Record<string, unknown>): SessionPhoto | null {
+  const id = asUuid(r.id);
+  const recordedDate = asStr(r.recordedDate, '', 16);
+  if (!id || !YMD_REGEX.test(recordedDate) || !isSafeImageDataUrl(r.dataUrl)) return null;
+  return {
+    id,
+    userId: asUuid(r.userId) || LOCAL_DEFAULT_USER_ID,
+    sessionId: r.sessionId ? asUuid(r.sessionId) || null : null,
+    recordedDate,
+    caption: asNullableStr(r.caption, 240),
+    mimeType: r.mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg',
+    dataUrl: r.dataUrl,
+    width: Math.round(asNum(r.width, 720, 1, 4096)),
+    height: Math.round(asNum(r.height, 720, 1, 4096)),
+    sizeBytes: Math.round(asNum(r.sizeBytes, 50000, 1, 700000)),
+    createdAt: asStr(r.createdAt, nowIso(), 64),
+    updatedAt: asStr(r.updatedAt, nowIso(), 64),
+    deletedAt: asNullableStr(r.deletedAt, 64),
+  };
+}
+
 export async function exportFullBackupJson(targetDb: RecompForgeDB = db): Promise<RecompForgeBackupV1> {
   const [
     profiles,
@@ -267,6 +321,7 @@ export async function exportFullBackupJson(targetDb: RecompForgeDB = db): Promis
     workout_sessions,
     workout_sets,
     body_metrics,
+    session_photos,
   ] = await Promise.all([
     targetDb.profiles.toArray(),
     targetDb.exercises.toArray(),
@@ -275,6 +330,7 @@ export async function exportFullBackupJson(targetDb: RecompForgeDB = db): Promis
     targetDb.workout_sessions.toArray(),
     targetDb.workout_sets.toArray(),
     targetDb.body_metrics.toArray(),
+    targetDb.session_photos.toArray(),
   ]);
 
   return {
@@ -289,6 +345,7 @@ export async function exportFullBackupJson(targetDb: RecompForgeDB = db): Promis
       workout_sessions,
       workout_sets,
       body_metrics,
+      session_photos,
     },
   };
 }
@@ -296,7 +353,7 @@ export async function exportFullBackupJson(targetDb: RecompForgeDB = db): Promis
 export function parseAndValidateBackupJson(rawText: string): RecompForgeBackupV1 {
   const byteLen = new TextEncoder().encode(rawText).byteLength;
   if (byteLen > MAX_BACKUP_BYTES) {
-    throw new Error('Ukuran file backup melebihi batas 10 MB.');
+    throw new Error('Ukuran file backup melebihi batas 25 MB.');
   }
 
   let parsed: unknown;
@@ -348,6 +405,7 @@ export function parseAndValidateBackupJson(rawText: string): RecompForgeBackupV1
       workout_sessions: pickArray(d.workout_sessions, sanitizeSession, ROW_CAPS.workout_sessions),
       workout_sets: pickArray(d.workout_sets, sanitizeSet, ROW_CAPS.workout_sets),
       body_metrics: pickArray(d.body_metrics, sanitizeMetric, ROW_CAPS.body_metrics),
+      session_photos: pickArray(d.session_photos, sanitizeSessionPhoto, ROW_CAPS.session_photos),
     },
   };
 }
@@ -367,6 +425,7 @@ export async function importBackupJson(
       targetDb.workout_sessions,
       targetDb.workout_sets,
       targetDb.body_metrics,
+      targetDb.session_photos,
       targetDb.sync_queue,
       targetDb.sync_meta,
     ],
@@ -376,6 +435,7 @@ export async function importBackupJson(
       const activeProfileId = currentProfile?.id ?? LOCAL_DEFAULT_USER_ID;
       const ts = nowIso();
       const d = backup.data;
+      const incomingPhotos = d.session_photos ?? [];
 
       if (mode === 'replace') {
         await Promise.all([
@@ -386,6 +446,7 @@ export async function importBackupJson(
           targetDb.workout_sessions.clear(),
           targetDb.workout_sets.clear(),
           targetDb.body_metrics.clear(),
+          targetDb.session_photos.clear(),
           targetDb.sync_queue.clear(),
         ]);
         await targetDb.sync_meta.delete('last_pulled_at');
@@ -409,6 +470,7 @@ export async function importBackupJson(
         if (d.workout_sessions.length > 0) await targetDb.workout_sessions.bulkPut(rebind(d.workout_sessions));
         if (d.workout_sets.length > 0) await targetDb.workout_sets.bulkPut(rebind(d.workout_sets));
         if (d.body_metrics.length > 0) await targetDb.body_metrics.bulkPut(rebind(d.body_metrics));
+        if (incomingPhotos.length > 0) await targetDb.session_photos.bulkPut(rebind(incomingPhotos));
 
         if (activeUserId !== LOCAL_DEFAULT_USER_ID) {
           for (const p of profiles) await enqueueSync(targetDb, 'profiles', p.id, 'upsert', ts);
@@ -417,6 +479,7 @@ export async function importBackupJson(
           for (const s of d.workout_sessions) await enqueueSync(targetDb, 'workout_sessions', s.id, 'upsert', ts);
           for (const st of d.workout_sets) await enqueueSync(targetDb, 'workout_sets', st.id, 'upsert', ts);
           for (const m of d.body_metrics) await enqueueSync(targetDb, 'body_metrics', m.id, 'upsert', ts);
+          for (const ph of incomingPhotos) await enqueueSync(targetDb, 'session_photos', ph.id, 'upsert', ts);
         }
         return;
       }
@@ -467,6 +530,7 @@ export async function importBackupJson(
       await mergeRows('workout_sessions', targetDb.workout_sessions, d.workout_sessions);
       await mergeRows('workout_sets', targetDb.workout_sets, d.workout_sets);
       await mergeRows('body_metrics', targetDb.body_metrics, d.body_metrics);
+      await mergeRows('session_photos', targetDb.session_photos, incomingPhotos);
     },
   );
 }

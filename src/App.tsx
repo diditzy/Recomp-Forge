@@ -14,6 +14,7 @@ import type { Exercise } from './types/domain';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('today');
+  const [programSubTab, setProgramSubTab] = useState<'calendar' | 'schedule' | 'catalog'>('calendar');
   const [detailExercise, setDetailExercise] = useState<Exercise | null>(null);
 
   const { theme, toggleTheme } = useTheme();
@@ -26,6 +27,7 @@ export function App() {
     sessions,
     sets,
     bodyMetrics,
+    sessionPhotos,
     pendingSyncCount,
     lastSyncedAt,
   } = useAppData();
@@ -65,10 +67,18 @@ export function App() {
               sessions={sessions}
               sets={sets}
               bodyMetrics={bodyMetrics}
+              sessionPhotos={sessionPhotos}
               onStartRestTimer={startTimer}
               onStopRestTimer={stopTimer}
               onOpenExerciseDetail={setDetailExercise}
-              onOpenProgramTab={() => setActiveTab('program')}
+              onOpenProgramTab={() => {
+                setProgramSubTab('schedule');
+                setActiveTab('program');
+              }}
+              onOpenCalendarTab={() => {
+                setProgramSubTab('calendar');
+                setActiveTab('program');
+              }}
             />
           )}
 
@@ -78,6 +88,11 @@ export function App() {
               exercises={exercises}
               templates={templates}
               templateExercises={templateExercises}
+              sessions={sessions}
+              sets={sets}
+              sessionPhotos={sessionPhotos}
+              activeSubTab={programSubTab}
+              onChangeSubTab={setProgramSubTab}
               hasActiveSession={hasActiveSession}
               onStartSessionFromTemplate={() => setActiveTab('today')}
               onOpenExerciseDetail={setDetailExercise}
@@ -91,6 +106,7 @@ export function App() {
               sessions={sessions}
               sets={sets}
               bodyMetrics={bodyMetrics}
+              sessionPhotos={sessionPhotos}
             />
           )}
 

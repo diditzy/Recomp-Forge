@@ -30,6 +30,11 @@ export interface BaseEntity {
   deletedAt: string | null;
 }
 
+export type ScheduleMode = 'calendar' | 'rolling';
+export type IsoWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7; // 1=Senin .. 7=Minggu
+export type WeeklyScheduleMap = Record<string, string | null>; // '1'..'7' -> templateId | null (Rest Day)
+export type DateOverrideMap = Record<string, string | null>; // 'YYYY-MM-DD' -> templateId | null (Rest Day)
+
 export interface UserProfile extends BaseEntity {
   userId: string;
   weightKg: number;
@@ -48,6 +53,9 @@ export interface UserProfile extends BaseEntity {
   lastDeloadAt: string | null;
   soundEnabled: boolean;
   vibrationEnabled: boolean;
+  scheduleMode?: ScheduleMode;
+  weeklySchedule?: WeeklyScheduleMap;
+  dateOverrides?: DateOverrideMap;
 }
 
 export interface Exercise extends BaseEntity {
@@ -142,6 +150,18 @@ export interface BodyMetric extends BaseEntity {
   notes: string | null;
 }
 
+export interface SessionPhoto extends BaseEntity {
+  userId: string;
+  sessionId: string | null;
+  recordedDate: string; // YYYY-MM-DD
+  caption: string | null;
+  mimeType: 'image/jpeg' | 'image/webp';
+  dataUrl: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+}
+
 export type SyncTableName =
   | 'profiles'
   | 'exercises'
@@ -149,7 +169,8 @@ export type SyncTableName =
   | 'template_exercises'
   | 'workout_sessions'
   | 'workout_sets'
-  | 'body_metrics';
+  | 'body_metrics'
+  | 'session_photos';
 
 export interface SyncQueueItem {
   id: string;

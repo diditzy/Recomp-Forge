@@ -3,14 +3,19 @@ import {
   createDefaultProfile,
   createSeedTemplateExercises,
   createSeedTemplates,
+  DEFAULT_WEEKLY_SCHEDULE,
   LOCAL_DEFAULT_USER_ID,
   TEMPLATE_IDS,
 } from '../data/seedTemplates';
 import { getLocalDateOffset } from '../lib/date';
+import { isSafeImageDataUrl } from '../lib/photoUtils';
 import { db, type RecompForgeDB } from './dexie';
 import type {
   BodyMetric,
+  IsoWeekday,
+  ScheduleMode,
   SessionExerciseSlot,
+  SessionPhoto,
   SetType,
   SyncTableName,
   TemplateExercise,
@@ -134,6 +139,7 @@ export async function migrateLocalOwnerToCloudUser(
       targetDb.workout_sessions,
       targetDb.workout_sets,
       targetDb.body_metrics,
+      targetDb.session_photos,
       targetDb.sync_queue,
     ],
     async () => {
@@ -160,7 +166,8 @@ export async function migrateLocalOwnerToCloudUser(
           | typeof targetDb.template_exercises
           | typeof targetDb.workout_sessions
           | typeof targetDb.workout_sets
-          | typeof targetDb.body_metrics,
+          | typeof targetDb.body_metrics
+          | typeof targetDb.session_photos,
         skipUntouchedSeeds: boolean,
       ) => {
         const rows = await table.toArray();
@@ -182,6 +189,7 @@ export async function migrateLocalOwnerToCloudUser(
       await migrateTable('workout_sessions', targetDb.workout_sessions, false);
       await migrateTable('workout_sets', targetDb.workout_sets, false);
       await migrateTable('body_metrics', targetDb.body_metrics, false);
+      await migrateTable('session_photos', targetDb.session_photos, false);
 
       const customExercises = await targetDb.exercises
         .filter((e) => !e.isSystem && e.userId === LOCAL_DEFAULT_USER_ID)
@@ -206,6 +214,7 @@ export async function clearUserOwnedDataOnSignOut(targetDb: RecompForgeDB = db):
       targetDb.workout_sessions,
       targetDb.workout_sets,
       targetDb.body_metrics,
+      targetDb.session_photos,
       targetDb.sync_queue,
       targetDb.sync_meta,
     ],
@@ -217,6 +226,7 @@ export async function clearUserOwnedDataOnSignOut(targetDb: RecompForgeDB = db):
       await targetDb.workout_sessions.clear();
       await targetDb.workout_sets.clear();
       await targetDb.body_metrics.clear();
+      await targetDb.session_photos.clear();
       await targetDb.sync_queue.clear();
       await targetDb.sync_meta.clear();
     },
@@ -239,6 +249,95 @@ export async function saveProfile(
     await targetDb.profiles.put(updated);
     await enqueueSync(targetDb, 'profiles', updated.id, 'upsert', ts);
     return updated;
+  });
+}
+
+export async function setScheduleMode(
+  scheduleMode: ScheduleMode,
+  targetDb: RecompForgeDB = db,
+): Promise<UserProfile> {
+  return saveProfile({ scheduleMode }, targetDb);
+}
+
+export async function setWeeklyScheduleDay(
+  weekday: IsoWeekday,
+  templateId: string | null,
+  targetDb: RecompForgeDB = db,
+): Promise<UserProfile> {
+  const existing = (await targetDb.profiles.toCollection().first()) ?? createDefaultProfile();
+  const nextWeekly = {
+    ...DEFAULT_WEEKLY_SCHEDULE,
+    ...(existing.weeklySchedule ?? {}),
+    [String(weekday)]: templateId,
+  };
+  return saveProfile({ weeklySchedule: nextWeekly }, targetDb);
+}
+
+export async function setDateScheduleOverride(
+  dateStr: string,
+  templateId: string | null | undefined,
+  targetDb: RecompForgeDB = db,
+): Promise<UserProfile> {
+  const existing = (await targetDb.profiles.toCollection().first()) ?? createDefaultProfile();
+  const nextOverrides = { ...(existing.dateOverrides ?? {}) };
+  if (templateId === undefined) {
+    delete nextOverrides[dateStr];
+  } else {
+    nextOverrides[dateStr] = templateId;
+  }
+  return saveProfile({ dateOverrides: nextOverrides }, targetDb);
+}
+
+export async function saveSessionPhoto(
+  payload: {
+    sessionId: string | null;
+    recordedDate: string;
+    caption: string | null;
+    mimeType: 'image/jpeg' | 'image/webp';
+    dataUrl: string;
+    width: number;
+    height: number;
+    sizeBytes: number;
+  },
+  targetDb: RecompForgeDB = db,
+): Promise<SessionPhoto> {
+  if (!isSafeImageDataUrl(payload.dataUrl)) {
+    throw new Error('Format atau ukuran foto tidak valid.');
+  }
+  return targetDb.transaction('rw', [targetDb.profiles, targetDb.session_photos, targetDb.sync_queue], async () => {
+    const profile = (await targetDb.profiles.toCollection().first()) ?? createDefaultProfile();
+    const ts = nowIso();
+    const photo: SessionPhoto = {
+      id: generateUuid(),
+      userId: profile.userId,
+      sessionId: payload.sessionId,
+      recordedDate: payload.recordedDate,
+      caption: payload.caption?.trim() ? payload.caption.trim().slice(0, 240) : null,
+      mimeType: payload.mimeType,
+      dataUrl: payload.dataUrl,
+      width: Math.max(1, Math.round(payload.width)),
+      height: Math.max(1, Math.round(payload.height)),
+      sizeBytes: Math.max(1, Math.round(payload.sizeBytes)),
+      createdAt: ts,
+      updatedAt: ts,
+      deletedAt: null,
+    };
+    await targetDb.session_photos.put(photo);
+    await enqueueSync(targetDb, 'session_photos', photo.id, 'upsert', ts);
+    return photo;
+  });
+}
+
+export async function softDeleteSessionPhoto(
+  photoId: string,
+  targetDb: RecompForgeDB = db,
+): Promise<void> {
+  const ts = nowIso();
+  await targetDb.transaction('rw', [targetDb.session_photos, targetDb.sync_queue], async () => {
+    const existing = await targetDb.session_photos.get(photoId);
+    if (!existing) return;
+    await targetDb.session_photos.update(photoId, { deletedAt: ts, updatedAt: ts });
+    await enqueueSync(targetDb, 'session_photos', photoId, 'delete', ts);
   });
 }
 
@@ -588,7 +687,7 @@ export async function softDeleteSession(
   const ts = nowIso();
   await targetDb.transaction(
     'rw',
-    [targetDb.workout_sessions, targetDb.workout_sets, targetDb.sync_queue],
+    [targetDb.workout_sessions, targetDb.workout_sets, targetDb.session_photos, targetDb.sync_queue],
     async () => {
       await targetDb.workout_sessions.update(sessionId, { deletedAt: ts, updatedAt: ts });
       await enqueueSync(targetDb, 'workout_sessions', sessionId, 'delete', ts);
@@ -597,6 +696,12 @@ export async function softDeleteSession(
       for (const st of sets) {
         await targetDb.workout_sets.update(st.id, { deletedAt: ts, updatedAt: ts });
         await enqueueSync(targetDb, 'workout_sets', st.id, 'delete', ts);
+      }
+
+      const photos = await targetDb.session_photos.where('sessionId').equals(sessionId).toArray();
+      for (const ph of photos) {
+        await targetDb.session_photos.update(ph.id, { deletedAt: ts, updatedAt: ts });
+        await enqueueSync(targetDb, 'session_photos', ph.id, 'delete', ts);
       }
     },
   );
@@ -916,6 +1021,7 @@ export async function resetAllData(targetDb: RecompForgeDB = db): Promise<void> 
       targetDb.workout_sessions,
       targetDb.workout_sets,
       targetDb.body_metrics,
+      targetDb.session_photos,
       targetDb.sync_queue,
       targetDb.sync_meta,
     ],
@@ -927,6 +1033,7 @@ export async function resetAllData(targetDb: RecompForgeDB = db): Promise<void> 
       await targetDb.workout_sessions.clear();
       await targetDb.workout_sets.clear();
       await targetDb.body_metrics.clear();
+      await targetDb.session_photos.clear();
       await targetDb.sync_queue.clear();
       await targetDb.sync_meta.clear();
     },

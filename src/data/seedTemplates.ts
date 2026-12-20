@@ -1,4 +1,4 @@
-import type { TemplateExercise, UserProfile, WorkoutTemplate } from '../types/domain';
+import type { TemplateExercise, UserProfile, WeeklyScheduleMap, WorkoutTemplate } from '../types/domain';
 import { EXERCISE_IDS } from './seedExercises';
 
 export const LOCAL_DEFAULT_USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -13,6 +13,17 @@ export const TEMPLATE_IDS = {
   legsPosterior: '20000000-0000-4000-8000-000000000005',
   activeRecovery: '20000000-0000-4000-8000-000000000006',
 } as const;
+
+/** Default pola mingguan ULPPL 5 hari: Sen Upper, Sel Lower, Rab Rest, Kam Push, Jum Pull, Sab Legs, Min Rest */
+export const DEFAULT_WEEKLY_SCHEDULE: WeeklyScheduleMap = {
+  '1': TEMPLATE_IDS.upper,
+  '2': TEMPLATE_IDS.lowerQuad,
+  '3': null,
+  '4': TEMPLATE_IDS.push,
+  '5': TEMPLATE_IDS.pull,
+  '6': TEMPLATE_IDS.legsPosterior,
+  '7': null,
+};
 
 export function createDefaultProfile(userId = LOCAL_DEFAULT_USER_ID): UserProfile {
   return {
@@ -34,6 +45,9 @@ export function createDefaultProfile(userId = LOCAL_DEFAULT_USER_ID): UserProfil
     lastDeloadAt: null,
     soundEnabled: true,
     vibrationEnabled: true,
+    scheduleMode: 'calendar',
+    weeklySchedule: { ...DEFAULT_WEEKLY_SCHEDULE },
+    dateOverrides: {},
     createdAt: NOW,
     updatedAt: NOW,
     deletedAt: null,

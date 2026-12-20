@@ -34,6 +34,11 @@ create table if not exists public.profiles (
   last_deload_at timestamptz,
   sound_enabled boolean not null default true,
   vibration_enabled boolean not null default true,
+  schedule_mode text not null default 'calendar' check (schedule_mode in ('calendar', 'rolling')),
+  weekly_schedule jsonb not null default '{"1":"20000000-0000-4000-8000-000000000001","2":"20000000-0000-4000-8000-000000000002","3":null,"4":"20000000-0000-4000-8000-000000000003","5":"20000000-0000-4000-8000-000000000004","6":"20000000-0000-4000-8000-000000000005","7":null}'::jsonb
+    check (jsonb_typeof(weekly_schedule) = 'object' and octet_length(weekly_schedule::text) <= 2048),
+  date_overrides jsonb not null default '{}'::jsonb
+    check (jsonb_typeof(date_overrides) = 'object' and octet_length(date_overrides::text) <= 16384),
   created_at timestamptz not null default timezone('utc', now()),
   updated_at timestamptz not null default timezone('utc', now()),
   deleted_at timestamptz
@@ -158,6 +163,23 @@ create table if not exists public.body_metrics (
   deleted_at timestamptz
 );
 
+-- 8. Session Photos (Opsional foto bukti latihan terkompresi)
+create table if not exists public.session_photos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  session_id uuid,
+  recorded_date date not null,
+  caption text check (caption is null or char_length(caption) <= 240),
+  mime_type text not null default 'image/jpeg' check (mime_type in ('image/jpeg', 'image/webp')),
+  data_url text not null check (octet_length(data_url) <= 700000),
+  width integer not null check (width between 1 and 4096),
+  height integer not null check (height between 1 and 4096),
+  size_bytes integer not null check (size_bytes between 1 and 700000),
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now()),
+  deleted_at timestamptz
+);
+
 -- Guard exercise_id ownership across tenants
 create or replace function public.assert_exercise_accessible()
 returns trigger
@@ -196,6 +218,8 @@ create index if not exists idx_sets_session on public.workout_sets (session_id, 
 create unique index if not exists idx_body_metrics_user_date_active
   on public.body_metrics (user_id, recorded_date)
   where deleted_at is null;
+create index if not exists idx_session_photos_user_date
+  on public.session_photos (user_id, recorded_date desc);
 
 -- Server-authoritative updated_at triggers (insert & update)
 drop trigger if exists trg_profiles_updated on public.profiles;
@@ -219,6 +243,9 @@ create trigger trg_sets_updated before insert or update on public.workout_sets f
 drop trigger if exists trg_body_metrics_updated on public.body_metrics;
 create trigger trg_body_metrics_updated before insert or update on public.body_metrics for each row execute function public.set_updated_at();
 
+drop trigger if exists trg_session_photos_updated on public.session_photos;
+create trigger trg_session_photos_updated before insert or update on public.session_photos for each row execute function public.set_updated_at();
+
 -- Enable Row-Level Security
 alter table public.profiles enable row level security;
 alter table public.exercises enable row level security;
@@ -227,6 +254,7 @@ alter table public.template_exercises enable row level security;
 alter table public.workout_sessions enable row level security;
 alter table public.workout_sets enable row level security;
 alter table public.body_metrics enable row level security;
+alter table public.session_photos enable row level security;
 
 -- RLS Policies: profiles
 drop policy if exists "profiles_select_own" on public.profiles;
@@ -272,6 +300,10 @@ create policy "sets_all_own" on public.workout_sets
 
 drop policy if exists "body_metrics_all_own" on public.body_metrics;
 create policy "body_metrics_all_own" on public.body_metrics
+  for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "session_photos_all_own" on public.session_photos;
+create policy "session_photos_all_own" on public.session_photos
   for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 -- Seed Built-in System Exercises (68 rows)

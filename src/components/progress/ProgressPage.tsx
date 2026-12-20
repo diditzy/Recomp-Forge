@@ -37,11 +37,14 @@ import type {
   BodyMetric,
   Exercise,
   MuscleGroup,
+  SessionPhoto,
   UserProfile,
   WorkoutSession,
   WorkoutSet,
 } from '../../types/domain';
+import { softDeleteSessionPhoto } from '../../db/repository';
 import { MuscleMapSvg } from '../muscle/MuscleMapSvg';
+import { PhotoLightbox } from '../photos/PhotoLightbox';
 
 interface ProgressPageProps {
   profile: UserProfile;
@@ -49,6 +52,7 @@ interface ProgressPageProps {
   sessions: WorkoutSession[];
   sets: WorkoutSet[];
   bodyMetrics: BodyMetric[];
+  sessionPhotos: SessionPhoto[];
 }
 
 export function ProgressPage({
@@ -57,6 +61,7 @@ export function ProgressPage({
   sessions,
   sets,
   bodyMetrics,
+  sessionPhotos,
 }: ProgressPageProps) {
   const [rangeDays, setRangeDays] = useState<14 | 30 | 90>(30);
   const [selected1RMExerciseId, setSelected1RMExerciseId] = useState<string>(
@@ -65,6 +70,7 @@ export function ProgressPage({
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [confirmDemo, setConfirmDemo] = useState(false);
   const [confirmDeleteSessId, setConfirmDeleteSessId] = useState<string | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<SessionPhoto | null>(null);
 
   const todayStr = getLocalDateString();
   const [logDate, setLogDate] = useState(todayStr);
@@ -682,6 +688,7 @@ export function ProgressPage({
               const sessSets = sets.filter(
                 (st) => st.sessionId === sess.id && st.isCompleted && st.setType === 'working',
               );
+              const sessPhotos = sessionPhotos.filter((ph) => ph.sessionId === sess.id);
               const vol = Math.round(
                 sessSets.reduce((acc, st) => acc + st.weightKg * st.reps, 0),
               );
@@ -691,7 +698,7 @@ export function ProgressPage({
                   key={sess.id}
                   className="elevated-card rounded-xl p-3 flex flex-wrap items-center justify-between gap-2"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-1.5">
                     <div className="text-sm font-bold flex items-center gap-2">
                       <span className="truncate">{sess.sessionName}</span>
                       {sess.isDeload && (
@@ -700,11 +707,31 @@ export function ProgressPage({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-secondary font-mono-num mt-0.5">
+                    <div className="text-xs text-secondary font-mono-num">
                       {(sess.completedAt ?? sess.startedAt).slice(0, 10)} · {sessSets.length} set ·{' '}
                       {vol.toLocaleString('id-ID')} kg vol
                       {sess.cardioMinutes ? ` · Walk ${sess.cardioMinutes} mnt` : ''}
+                      {sessPhotos.length > 0 ? ` · ${sessPhotos.length} foto` : ''}
                     </div>
+                    {sessPhotos.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {sessPhotos.map((ph) => (
+                          <button
+                            key={ph.id}
+                            type="button"
+                            onClick={() => setLightboxPhoto(ph)}
+                            aria-label={`Lihat foto bukti ${sess.sessionName}`}
+                            className="w-11 h-11 rounded-lg overflow-hidden border border-[var(--border-subtle)] hover:border-[#3B82F6]"
+                          >
+                            <img
+                              src={ph.dataUrl}
+                              alt={ph.caption ?? `Foto ${sess.sessionName}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <button
@@ -736,6 +763,49 @@ export function ProgressPage({
           </div>
         )}
       </section>
+
+      {sessionPhotos.length > 0 && (
+        <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold">Galeri Bukti Latihan ({sessionPhotos.length})</h2>
+            <span className="text-xs text-secondary">Ketuk foto untuk memperbesar</span>
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            {sessionPhotos
+              .slice()
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+              .slice(0, 18)
+              .map((ph) => (
+                <button
+                  key={ph.id}
+                  type="button"
+                  onClick={() => setLightboxPhoto(ph)}
+                  aria-label={`Buka foto bukti ${ph.recordedDate}`}
+                  className="relative rounded-xl overflow-hidden border border-[var(--border-subtle)] hover:border-[#3B82F6] aspect-square bg-black/20"
+                >
+                  <img
+                    src={ph.dataUrl}
+                    alt={ph.caption ?? `Foto latihan ${ph.recordedDate}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[10px] text-white font-mono-num">
+                    {ph.recordedDate.slice(5)}
+                  </span>
+                </button>
+              ))}
+          </div>
+        </section>
+      )}
+
+      {lightboxPhoto && (
+        <PhotoLightbox
+          photo={lightboxPhoto}
+          onClose={() => setLightboxPhoto(null)}
+          onDelete={async (id) => {
+            await softDeleteSessionPhoto(id);
+          }}
+        />
+      )}
     </div>
   );
 }

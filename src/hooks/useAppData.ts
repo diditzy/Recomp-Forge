@@ -61,6 +61,12 @@ export function useAppData() {
     [],
   );
 
+  const sessionPhotos = useLiveQuery(
+    () => db.session_photos.filter((p) => p.deletedAt === null).toArray(),
+    [],
+    [],
+  );
+
   const pendingSyncCount = useLiveQuery(() => db.sync_queue.count(), [], 0);
   const lastSyncedMeta = useLiveQuery(() => db.sync_meta.get('last_synced_at'), [], undefined);
 
@@ -73,6 +79,7 @@ export function useAppData() {
     sessions,
     sets,
     bodyMetrics,
+    sessionPhotos,
     pendingSyncCount,
     lastSyncedAt: lastSyncedMeta?.value ?? null,
   };

@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type {
   BodyMetric,
   Exercise,
+  SessionPhoto,
   SyncMetaItem,
   SyncQueueItem,
   TemplateExercise,
@@ -19,6 +20,7 @@ export class RecompForgeDB extends Dexie {
   workout_sessions!: Table<WorkoutSession, string>;
   workout_sets!: Table<WorkoutSet, string>;
   body_metrics!: Table<BodyMetric, string>;
+  session_photos!: Table<SessionPhoto, string>;
   sync_queue!: Table<SyncQueueItem, string>;
   sync_meta!: Table<SyncMetaItem, string>;
 
@@ -37,6 +39,9 @@ export class RecompForgeDB extends Dexie {
     });
     this.version(2).stores({
       sync_queue: 'id, tableName, recordId, updatedAt',
+    });
+    this.version(3).stores({
+      session_photos: 'id, userId, sessionId, recordedDate, updatedAt, deletedAt',
     });
   }
 }

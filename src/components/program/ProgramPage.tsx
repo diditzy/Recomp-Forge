@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  CalendarDays,
   Info,
   Layers,
   Play,
@@ -27,10 +28,14 @@ import { getEffectiveTargetSets } from '../../lib/recompEngine';
 import type {
   Exercise,
   MuscleGroup,
+  SessionPhoto,
   TemplateExercise,
   UserProfile,
+  WorkoutSession,
+  WorkoutSet,
   WorkoutTemplate,
 } from '../../types/domain';
+import { WorkoutCalendar } from '../calendar/WorkoutCalendar';
 import { MuscleMapSvg } from '../muscle/MuscleMapSvg';
 
 interface ProgramPageProps {
@@ -38,6 +43,11 @@ interface ProgramPageProps {
   exercises: Exercise[];
   templates: WorkoutTemplate[];
   templateExercises: TemplateExercise[];
+  sessions: WorkoutSession[];
+  sets: WorkoutSet[];
+  sessionPhotos: SessionPhoto[];
+  activeSubTab?: 'calendar' | 'schedule' | 'catalog';
+  onChangeSubTab?: (tab: 'calendar' | 'schedule' | 'catalog') => void;
   hasActiveSession: boolean;
   onStartSessionFromTemplate: () => void;
   onOpenExerciseDetail: (ex: Exercise) => void;
@@ -48,11 +58,21 @@ export function ProgramPage({
   exercises,
   templates,
   templateExercises,
+  sessions,
+  sets,
+  sessionPhotos,
+  activeSubTab,
+  onChangeSubTab,
   hasActiveSession,
   onStartSessionFromTemplate,
   onOpenExerciseDetail,
 }: ProgramPageProps) {
-  const [viewMode, setViewMode] = useState<'schedule' | 'catalog'>('schedule');
+  const [localViewMode, setLocalViewMode] = useState<'calendar' | 'schedule' | 'catalog'>('calendar');
+  const viewMode = activeSubTab ?? localViewMode;
+  const setViewMode = (tab: 'calendar' | 'schedule' | 'catalog') => {
+    setLocalViewMode(tab);
+    onChangeSubTab?.(tab);
+  };
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
     () => templates[0]?.id ?? '',
   );
@@ -143,12 +163,25 @@ export function ProgramPage({
           </p>
         </div>
 
-        <div className="elevated-card p-1 rounded-xl flex items-center gap-1">
+        <div className="elevated-card p-1 rounded-xl flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            aria-pressed={viewMode === 'calendar'}
+            onClick={() => setViewMode('calendar')}
+            className={`min-h-[40px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
+              viewMode === 'calendar'
+                ? 'bg-[var(--btn-primary-bg)] text-white'
+                : 'text-secondary'
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5" />
+            <span>Kalender</span>
+          </button>
           <button
             type="button"
             aria-pressed={viewMode === 'schedule'}
             onClick={() => setViewMode('schedule')}
-            className={`min-h-[40px] px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
+            className={`min-h-[40px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
               viewMode === 'schedule'
                 ? 'bg-[var(--btn-primary-bg)] text-white'
                 : 'text-secondary'
@@ -161,7 +194,7 @@ export function ProgramPage({
             type="button"
             aria-pressed={viewMode === 'catalog'}
             onClick={() => setViewMode('catalog')}
-            className={`min-h-[40px] px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
+            className={`min-h-[40px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
               viewMode === 'catalog'
                 ? 'bg-[var(--btn-primary-bg)] text-white'
                 : 'text-secondary'
@@ -173,7 +206,17 @@ export function ProgramPage({
         </div>
       </div>
 
-      {viewMode === 'schedule' ? (
+      {viewMode === 'calendar' ? (
+        <WorkoutCalendar
+          profile={profile}
+          templates={templates}
+          sessions={sessions}
+          sets={sets}
+          sessionPhotos={sessionPhotos}
+          hasActiveSession={hasActiveSession}
+          onStartSessionFromCalendar={onStartSessionFromTemplate}
+        />
+      ) : viewMode === 'schedule' ? (
         <div className="space-y-5">
           {/* Deload Toggle Card */}
           <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">

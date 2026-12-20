@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { RecompForgeDB } from '../db/dexie';
-import { ensureSeeded, saveBodyMetric, startWorkoutSession } from '../db/repository';
+import {
+  ensureSeeded,
+  saveBodyMetric,
+  saveSessionPhoto,
+  setDateScheduleOverride,
+  setWeeklyScheduleDay,
+  startWorkoutSession,
+} from '../db/repository';
 import { TEMPLATE_IDS } from '../data/seedTemplates';
 import {
   escapeCsvCell,
@@ -96,5 +103,35 @@ describe('backup, security validation & Dexie offline repository', () => {
       btoa(JSON.stringify({ role: 'anon' })) +
       '.signature123456';
     expect(validateSupabaseConfig('https://abc.supabase.co/', anonJwt).ok).toBe(true);
+  });
+
+  it('menyimpan jadwal mingguan, override tanggal, dan foto bukti sesi opsional ke Dexie serta backup JSON', async () => {
+    const testDb = new RecompForgeDB('recompforge_test_db_calendar_photos');
+    await ensureSeeded(testDb);
+
+    await setWeeklyScheduleDay(3, TEMPLATE_IDS.push, testDb);
+    await setDateScheduleOverride('2026-12-25', null, testDb);
+    const photo = await saveSessionPhoto(
+      {
+        sessionId: null,
+        recordedDate: '2026-12-20',
+        caption: 'Pump check',
+        mimeType: 'image/jpeg',
+        dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        width: 800,
+        height: 600,
+        sizeBytes: 1024,
+      },
+      testDb,
+    );
+    expect(photo.id).toBeTruthy();
+
+    const exported = await exportFullBackupJson(testDb);
+    const parsed = parseAndValidateBackupJson(JSON.stringify(exported));
+    expect(parsed.data.session_photos).toHaveLength(1);
+    expect(parsed.data.profiles[0].weeklySchedule?.['3']).toBe(TEMPLATE_IDS.push);
+    expect(parsed.data.profiles[0].dateOverrides?.['2026-12-25']).toBeNull();
+
+    await testDb.delete();
   });
 });

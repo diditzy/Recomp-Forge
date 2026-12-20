@@ -3,11 +3,13 @@ import { ArrowLeft, CheckCircle2, Eye, EyeOff, Footprints, Trophy } from 'lucide
 import {
   addSetToExerciseInSession,
   completeWorkoutSession,
+  saveSessionPhoto,
   softDeleteSession,
   softDeleteWorkoutSet,
   swapExerciseInSession,
   updateWorkoutSet,
 } from '../../db/repository';
+import { getLocalDateString } from '../../lib/date';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
   computeDoubleProgressionNudge,
@@ -21,6 +23,7 @@ import type {
   WorkoutSession,
   WorkoutSet,
 } from '../../types/domain';
+import { PhotoCaptureControl, type StagedPhotoDraft } from '../photos/PhotoCaptureControl';
 import { ExerciseLoggerCard } from './ExerciseLoggerCard';
 import { PlateCalcModal } from './PlateCalcModal';
 import { QuickSwapModal } from './QuickSwapModal';
@@ -78,6 +81,7 @@ export function ActiveSessionView({
   const [cardioIncline, setCardioIncline] = useState('10');
   const [cardioSpeed, setCardioSpeed] = useState('5');
   const [sessionNotes, setSessionNotes] = useState('');
+  const [stagedPhotos, setStagedPhotos] = useState<StagedPhotoDraft[]>([]);
 
   useEscapeKey(showFinishModal, () => {
     setShowFinishModal(false);
@@ -231,6 +235,20 @@ export function ActiveSessionView({
       cardioSpeed: includeCardio ? spd : null,
       notes: sessionNotes.trim() || null,
     });
+    const recordedDate = getLocalDateString();
+    for (const draft of stagedPhotos) {
+      await saveSessionPhoto({
+        sessionId: session.id,
+        recordedDate,
+        caption: draft.caption,
+        mimeType: draft.mimeType,
+        dataUrl: draft.dataUrl,
+        width: draft.width,
+        height: draft.height,
+        sizeBytes: draft.sizeBytes,
+      });
+    }
+    setStagedPhotos([]);
     onStopRestTimer();
     setShowFinishModal(false);
     onSessionCompleted();
@@ -424,7 +442,7 @@ export function ActiveSessionView({
             }
           }}
         >
-          <div className="surface-card w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4">
+          <div className="surface-card w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-[#10B981]/15 text-[var(--ink-emerald)] flex items-center justify-center">
                 <Trophy className="w-5 h-5" />
@@ -509,6 +527,15 @@ export function ActiveSessionView({
                 className="w-full p-3 rounded-xl elevated-card text-sm focus:outline-none focus:border-[#3B82F6]"
               />
             </div>
+
+            <PhotoCaptureControl
+              stagedPhotos={stagedPhotos}
+              onAddStagedPhoto={(draft) => setStagedPhotos((prev) => [...prev, draft])}
+              onRemoveStagedPhoto={(tempId) =>
+                setStagedPhotos((prev) => prev.filter((p) => p.tempId !== tempId))
+              }
+              title="Foto Bukti Latihan"
+            />
 
             <div className="flex flex-col sm:flex-row gap-2">
               <button
