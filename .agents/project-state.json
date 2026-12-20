@@ -1,0 +1,5 @@
+{
+  "pushPolicy": "ask_before_push",
+  "hasUi": true,
+  "visualQa": true
+}

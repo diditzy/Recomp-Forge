@@ -1,0 +1,622 @@
+import { VALID_MUSCLE_GROUPS } from '../data/seedExercises';
+import { LOCAL_DEFAULT_USER_ID } from '../data/seedTemplates';
+import { db, type RecompForgeDB } from '../db/dexie';
+import { migrateLocalOwnerToCloudUser } from '../db/repository';
+import type {
+  BodyMetric,
+  Exercise,
+  MuscleGroup,
+  SyncTableName,
+  TemplateExercise,
+  UserProfile,
+  WorkoutSession,
+  WorkoutSet,
+  WorkoutTemplate,
+} from '../types/domain';
+import { getSupabaseClient } from './supabase';
+
+const TABLE_ORDER: SyncTableName[] = [
+  'profiles',
+  'exercises',
+  'workout_templates',
+  'template_exercises',
+  'workout_sessions',
+  'workout_sets',
+  'body_metrics',
+];
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function safeNum(v: unknown, fallback = 0): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function safeMuscles(v: unknown): MuscleGroup[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((m): m is MuscleGroup => typeof m === 'string' && VALID_MUSCLE_GROUPS.has(m as MuscleGroup));
+}
+
+function parseTimestampMs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function toSnakeProfile(p: UserProfile) {
+  return {
+    id: p.id,
+    weight_kg: p.weightKg,
+    height_cm: p.heightCm,
+    age: p.age,
+    sex: p.sex,
+    activity_multiplier: p.activityMultiplier,
+    body_fat_pct: p.bodyFatPct,
+    goal: p.goal,
+    calorie_target: p.calorieTarget,
+    protein_target_g: p.proteinTargetG,
+    barbell_weight_kg: p.barbellWeightKg,
+    available_plates: p.availablePlates,
+    deload_interval_weeks: p.deloadIntervalWeeks,
+    is_deload_active: p.isDeloadActive,
+    last_deload_at: p.lastDeloadAt,
+    sound_enabled: p.soundEnabled,
+    vibration_enabled: p.vibrationEnabled,
+    created_at: p.createdAt,
+    updated_at: p.updatedAt,
+    deleted_at: p.deletedAt,
+  };
+}
+
+function fromSnakeProfile(r: Record<string, unknown>): UserProfile | null {
+  const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
+  if (!id) return null;
+  return {
+    id,
+    userId: id,
+    weightKg: safeNum(r.weight_kg, 70),
+    heightCm: safeNum(r.height_cm, 165),
+    age: safeNum(r.age, 26),
+    sex: r.sex === 'female' ? 'female' : 'male',
+    activityMultiplier: safeNum(r.activity_multiplier, 1.55),
+    bodyFatPct: r.body_fat_pct != null ? safeNum(r.body_fat_pct) : null,
+    goal: r.goal === 'cut' || r.goal === 'lean_bulk' ? r.goal : 'recomp',
+    calorieTarget: safeNum(r.calorie_target, 2100),
+    proteinTargetG: safeNum(r.protein_target_g, 145),
+    barbellWeightKg: safeNum(r.barbell_weight_kg, 20),
+    availablePlates: Array.isArray(r.available_plates)
+      ? r.available_plates.map((n) => safeNum(n, 0)).filter((n) => n > 0)
+      : [20, 15, 10, 5, 2.5, 1.25],
+    deloadIntervalWeeks: safeNum(r.deload_interval_weeks, 6),
+    isDeloadActive: Boolean(r.is_deload_active),
+    lastDeloadAt: typeof r.last_deload_at === 'string' ? r.last_deload_at : null,
+    soundEnabled: r.sound_enabled !== false,
+    vibrationEnabled: r.vibration_enabled !== false,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  };
+}
+
+function toSnakeExercise(e: Exercise, cloudUserId: string) {
+  return {
+    id: e.id,
+    user_id: e.isSystem ? null : cloudUserId,
+    is_system: e.isSystem,
+    name: e.name,
+    category: e.category,
+    equipment: e.equipment,
+    primary_muscles: e.primaryMuscles,
+    secondary_muscles: e.secondaryMuscles,
+    form_cues: e.formCues,
+    common_mistakes: e.commonMistakes,
+    swap_ids: e.swapIds,
+    default_rest_sec: e.defaultRestSec,
+    created_at: e.createdAt,
+    updated_at: e.updatedAt,
+    deleted_at: e.deletedAt,
+  };
+}
+
+function fromSnakeExercise(r: Record<string, unknown>): Exercise | null {
+  const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
+  if (!id || typeof r.name !== 'string') return null;
+  return {
+    id,
+    userId: typeof r.user_id === 'string' ? r.user_id : null,
+    isSystem: Boolean(r.is_system),
+    name: r.name,
+    category: r.category === 'isolation' ? 'isolation' : 'compound',
+    equipment: typeof r.equipment === 'string' ? r.equipment : 'Machine',
+    primaryMuscles: safeMuscles(r.primary_muscles),
+    secondaryMuscles: safeMuscles(r.secondary_muscles),
+    formCues: Array.isArray(r.form_cues) ? r.form_cues.filter((v): v is string => typeof v === 'string') : [],
+    commonMistakes: Array.isArray(r.common_mistakes)
+      ? r.common_mistakes.filter((v): v is string => typeof v === 'string')
+      : [],
+    swapIds: Array.isArray(r.swap_ids)
+      ? r.swap_ids.filter((v): v is string => typeof v === 'string' && UUID_REGEX.test(v))
+      : [],
+    defaultRestSec: safeNum(r.default_rest_sec, 90),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  };
+}
+
+function toSnakeTemplate(t: WorkoutTemplate, cloudUserId: string) {
+  return {
+    id: t.id,
+    user_id: cloudUserId,
+    name: t.name,
+    focus_tag: t.focusTag,
+    order_index: t.orderIndex,
+    is_optional: t.isOptional,
+    estimated_duration_min: t.estimatedDurationMin,
+    created_at: t.createdAt,
+    updated_at: t.updatedAt,
+    deleted_at: t.deletedAt,
+  };
+}
+
+function fromSnakeTemplate(r: Record<string, unknown>): WorkoutTemplate | null {
+  const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
+  const userId = typeof r.user_id === 'string' ? r.user_id : '';
+  if (!id || !userId || typeof r.name !== 'string') return null;
+  return {
+    id,
+    userId,
+    name: r.name,
+    focusTag: typeof r.focus_tag === 'string' ? r.focus_tag : '',
+    orderIndex: safeNum(r.order_index, 1),
+    isOptional: Boolean(r.is_optional),
+    estimatedDurationMin: safeNum(r.estimated_duration_min, 75),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  };
+}
+
+function toSnakeTemplateExercise(te: TemplateExercise, cloudUserId: string) {
+  return {
+    id: te.id,
+    user_id: cloudUserId,
+    template_id: te.templateId,
+    exercise_id: te.exerciseId,
+    order_index: te.orderIndex,
+    superset_group: te.supersetGroup,
+    target_sets: te.targetSets,
+    rep_min: te.repMin,
+    rep_max: te.repMax,
+    target_rir_min: te.targetRirMin,
+    target_rir_max: te.targetRirMax,
+    rest_seconds: te.restSeconds,
+    created_at: te.createdAt,
+    updated_at: te.updatedAt,
+    deleted_at: te.deletedAt,
+  };
+}
+
+function fromSnakeTemplateExercise(r: Record<string, unknown>): TemplateExercise | null {
+  const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
+  const userId = typeof r.user_id === 'string' ? r.user_id : '';
+  if (!id || !userId) return null;
+  return {
+    id,
+    userId,
+    templateId: String(r.template_id),
+    exerciseId: String(r.exercise_id),
+    orderIndex: safeNum(r.order_index, 1),
+    supersetGroup: typeof r.superset_group === 'string' ? r.superset_group : null,
+    targetSets: safeNum(r.target_sets, 3),
+    repMin: safeNum(r.rep_min, 8),
+    repMax: safeNum(r.rep_max, 12),
+    targetRirMin: safeNum(r.target_rir_min, 1),
+    targetRirMax: safeNum(r.target_rir_max, 2),
+    restSeconds: safeNum(r.rest_seconds, 90),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  };
+}
+
+function toSnakeSession(s: WorkoutSession, cloudUserId: string) {
+  return {
+    id: s.id,
+    user_id: cloudUserId,
+    template_id: s.templateId,
+    session_name: s.sessionName,
+    started_at: s.startedAt,
+    completed_at: s.completedAt,
+    is_deload: s.isDeload,
+    cardio_type: s.cardioType,
+    cardio_minutes: s.cardioMinutes,
+    cardio_incline: s.cardioIncline,
+    cardio_speed: s.cardioSpeed,
+    notes: s.notes,
+    status: s.status,
+    exercise_order_ids: s.exerciseOrderIds ?? [],
+    created_at: s.createdAt,
+    updated_at: s.updatedAt,
+    deleted_at: s.deletedAt,
+  };
+}
+
+function fromSnakeSession(r: Record<string, unknown>): WorkoutSession | null {
+  const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
+  const userId = typeof r.user_id === 'string' ? r.user_id : '';
+  if (!id || !userId || typeof r.session_name !== 'string') return null;
+  return {
+    id,
+    userId,
+    templateId: typeof r.template_id === 'string' ? r.template_id : null,
+    sessionName: r.session_name,
+    startedAt: String(r.started_at),
+    completedAt: typeof r.completed_at === 'string' ? r.completed_at : null,
+    isDeload: Boolean(r.is_deload),
+    cardioType: typeof r.cardio_type === 'string' ? r.cardio_type : null,
+    cardioMinutes: r.cardio_minutes != null ? safeNum(r.cardio_minutes) : null,
+    cardioIncline: r.cardio_incline != null ? safeNum(r.cardio_incline) : null,
+    cardioSpeed: r.cardio_speed != null ? safeNum(r.cardio_speed) : null,
+    notes: typeof r.notes === 'string' ? r.notes : null,
+    status: r.status === 'completed' ? 'completed' : 'in_progress',
+    exerciseOrderIds: Array.isArray(r.exercise_order_ids)
+      ? r.exercise_order_ids.filter((v): v is string => typeof v === 'string' && UUID_REGEX.test(v))
+      : undefined,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  };
+}
+
+function toSnakeSet(st: WorkoutSet, cloudUserId: string) {
+  return {
+    id: st.id,
+    user_id: cloudUserId,
+    session_id: st.sessionId,
+    exercise_id: st.exerciseId,
+    set_order: st.setOrder,
+    set_type: st.setType,
+    weight_kg: st.weightKg,
+    reps: st.reps,
+    rir: st.rir,
+    is_completed: st.isCompleted,
+    completed_at: st.completedAt,
+    created_at: st.createdAt,
+    updated_at: st.updatedAt,
+    deleted_at: st.deletedAt,
+  };
+}
+
+function fromSnakeSet(r: Record<string, unknown>): WorkoutSet | null {
+  const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
+  const userId = typeof r.user_id === 'string' ? r.user_id : '';
+  if (!id || !userId) return null;
+  return {
+    id,
+    userId,
+    sessionId: String(r.session_id),
+    exerciseId: String(r.exercise_id),
+    setOrder: safeNum(r.set_order, 1),
+    setType: r.set_type === 'warmup' || r.set_type === 'dropset' ? r.set_type : 'working',
+    weightKg: safeNum(r.weight_kg, 0),
+    reps: safeNum(r.reps, 0),
+    rir: r.rir != null ? safeNum(r.rir) : null,
+    isCompleted: Boolean(r.is_completed),
+    completedAt: typeof r.completed_at === 'string' ? r.completed_at : null,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  };
+}
+
+function toSnakeMetric(m: BodyMetric, cloudUserId: string) {
+  return {
+    id: m.id,
+    user_id: cloudUserId,
+    recorded_date: m.recordedDate,
+    weight_kg: m.weightKg,
+    waist_cm: m.waistCm,
+    steps: m.steps,
+    sleep_hours: m.sleepHours,
+    calories_logged: m.caloriesLogged,
+    protein_logged_g: m.proteinLoggedG,
+    notes: m.notes,
+    created_at: m.createdAt,
+    updated_at: m.updatedAt,
+    deleted_at: m.deletedAt,
+  };
+}
+
+function fromSnakeMetric(r: Record<string, unknown>): BodyMetric | null {
+  const id = typeof r.id === 'string' && UUID_REGEX.test(r.id) ? r.id : '';
+  const userId = typeof r.user_id === 'string' ? r.user_id : '';
+  if (!id || !userId || typeof r.recorded_date !== 'string') return null;
+  return {
+    id,
+    userId,
+    recordedDate: r.recorded_date,
+    weightKg: r.weight_kg != null ? safeNum(r.weight_kg) : null,
+    waistCm: r.waist_cm != null ? safeNum(r.waist_cm) : null,
+    steps: r.steps != null ? safeNum(r.steps) : null,
+    sleepHours: r.sleep_hours != null ? safeNum(r.sleep_hours) : null,
+    caloriesLogged: r.calories_logged != null ? safeNum(r.calories_logged) : null,
+    proteinLoggedG: r.protein_logged_g != null ? safeNum(r.protein_logged_g) : null,
+    notes: typeof r.notes === 'string' ? r.notes : null,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  };
+}
+
+export interface SyncRunResult {
+  pushed: number;
+  pulled: number;
+  error: string | null;
+}
+
+let syncInFlight = false;
+
+export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<SyncRunResult> {
+  if (syncInFlight) return { pushed: 0, pulled: 0, error: null };
+  const client = getSupabaseClient();
+  if (!client) return { pushed: 0, pulled: 0, error: null };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { pushed: 0, pulled: 0, error: 'Offline' };
+  }
+
+  syncInFlight = true;
+  let pushed = 0;
+  let pulled = 0;
+
+  try {
+    const { data: userData, error: authErr } = await client.auth.getUser();
+    if (authErr) throw new Error(authErr.message);
+    const cloudUserId = userData?.user?.id;
+    if (!cloudUserId) {
+      return { pushed: 0, pulled: 0, error: null };
+    }
+
+    // Cek apakah akun cloud sudah punya data profil/template (untuk perangkat ke-2)
+    const { data: existingCloudProfile } = await client
+      .from('profiles')
+      .select('id')
+      .eq('id', cloudUserId)
+      .maybeSingle();
+
+    await migrateLocalOwnerToCloudUser(cloudUserId, Boolean(existingCloudProfile), targetDb);
+
+    // 1. Pull terlebih dahulu bila belum pernah pull agar perangkat baru tidak menimpa cloud
+    const meta = await targetDb.sync_meta.get('last_pulled_at');
+    const lastPulledAt = meta?.value ?? '1970-01-01T00:00:00.000Z';
+    let maxServerUpdatedMs = parseTimestampMs(lastPulledAt);
+
+    const pullTable = async (tableName: SyncTableName) => {
+      const pageSize = 1000;
+      let offset = 0;
+      while (true) {
+        const { data, error } = await client
+          .from(tableName)
+          .select('*')
+          .gt('updated_at', lastPulledAt)
+          .order('updated_at', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+
+        if (error) throw new Error(`Pull ${tableName}: ${error.message}`);
+        if (!data || data.length === 0) break;
+
+        for (const row of data as Record<string, unknown>[]) {
+          const serverUpdated = String(row.updated_at ?? '');
+          const serverMs = parseTimestampMs(serverUpdated);
+          if (serverMs > maxServerUpdatedMs) maxServerUpdatedMs = serverMs;
+
+          if (tableName === 'profiles') {
+            const mapped = fromSnakeProfile(row);
+            if (!mapped || mapped.id !== cloudUserId) continue;
+            const local = await targetDb.profiles.get(mapped.id);
+            if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
+              await targetDb.profiles.put(mapped);
+              pulled++;
+            }
+          } else if (tableName === 'exercises') {
+            const mapped = fromSnakeExercise(row);
+            if (!mapped) continue;
+            const local = await targetDb.exercises.get(mapped.id);
+            if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
+              await targetDb.exercises.put(mapped);
+              pulled++;
+            }
+          } else if (tableName === 'workout_templates') {
+            const mapped = fromSnakeTemplate(row);
+            if (!mapped || mapped.userId !== cloudUserId) continue;
+            const local = await targetDb.workout_templates.get(mapped.id);
+            if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
+              await targetDb.workout_templates.put(mapped);
+              pulled++;
+            }
+          } else if (tableName === 'template_exercises') {
+            const mapped = fromSnakeTemplateExercise(row);
+            if (!mapped || mapped.userId !== cloudUserId) continue;
+            const local = await targetDb.template_exercises.get(mapped.id);
+            if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
+              await targetDb.template_exercises.put(mapped);
+              pulled++;
+            }
+          } else if (tableName === 'workout_sessions') {
+            const mapped = fromSnakeSession(row);
+            if (!mapped || mapped.userId !== cloudUserId) continue;
+            const local = await targetDb.workout_sessions.get(mapped.id);
+            if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
+              await targetDb.workout_sessions.put({
+                ...mapped,
+                exerciseOrderIds:
+                  mapped.exerciseOrderIds && mapped.exerciseOrderIds.length > 0
+                    ? mapped.exerciseOrderIds
+                    : local?.exerciseOrderIds,
+                sessionSlots: local?.sessionSlots,
+              });
+              pulled++;
+            }
+          } else if (tableName === 'workout_sets') {
+            const mapped = fromSnakeSet(row);
+            if (!mapped || mapped.userId !== cloudUserId) continue;
+            const local = await targetDb.workout_sets.get(mapped.id);
+            if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
+              await targetDb.workout_sets.put(mapped);
+              pulled++;
+            }
+          } else if (tableName === 'body_metrics') {
+            const mapped = fromSnakeMetric(row);
+            if (!mapped || mapped.userId !== cloudUserId) continue;
+            const local = await targetDb.body_metrics.get(mapped.id);
+            if (!local || serverMs > parseTimestampMs(local.updatedAt)) {
+              await targetDb.body_metrics.put(mapped);
+              pulled++;
+            }
+          }
+        }
+
+        if (data.length < pageSize) break;
+        offset += pageSize;
+      }
+    };
+
+    for (const tableName of TABLE_ORDER) {
+      await pullTable(tableName);
+    }
+
+    // 2. Push pending queue in dependency order (only matching owner, snapshot updatedAt)
+    const queue = await targetDb.sync_queue.toArray();
+    for (const tableName of TABLE_ORDER) {
+      const items = queue.filter((q) => q.tableName === tableName);
+      if (items.length === 0) continue;
+
+      const recordsToPush: Record<string, unknown>[] = [];
+      const pushedSnapshots: { queueId: string; updatedAt: string }[] = [];
+
+      for (const q of items) {
+        let validOwner = false;
+        if (tableName === 'profiles') {
+          const rec = await targetDb.profiles.get(q.recordId);
+          if (rec && (rec.id === cloudUserId || rec.id === LOCAL_DEFAULT_USER_ID)) {
+            recordsToPush.push(toSnakeProfile({ ...rec, id: cloudUserId, userId: cloudUserId }));
+            validOwner = true;
+          }
+        } else if (tableName === 'exercises') {
+          const rec = await targetDb.exercises.get(q.recordId);
+          if (rec && !rec.isSystem && (rec.userId === cloudUserId || rec.userId === LOCAL_DEFAULT_USER_ID)) {
+            recordsToPush.push(toSnakeExercise(rec, cloudUserId));
+            validOwner = true;
+          }
+        } else if (tableName === 'workout_templates') {
+          const rec = await targetDb.workout_templates.get(q.recordId);
+          if (rec && (rec.userId === cloudUserId || rec.userId === LOCAL_DEFAULT_USER_ID)) {
+            recordsToPush.push(toSnakeTemplate(rec, cloudUserId));
+            validOwner = true;
+          }
+        } else if (tableName === 'template_exercises') {
+          const rec = await targetDb.template_exercises.get(q.recordId);
+          if (rec && (rec.userId === cloudUserId || rec.userId === LOCAL_DEFAULT_USER_ID)) {
+            recordsToPush.push(toSnakeTemplateExercise(rec, cloudUserId));
+            validOwner = true;
+          }
+        } else if (tableName === 'workout_sessions') {
+          const rec = await targetDb.workout_sessions.get(q.recordId);
+          if (rec && (rec.userId === cloudUserId || rec.userId === LOCAL_DEFAULT_USER_ID)) {
+            recordsToPush.push(toSnakeSession(rec, cloudUserId));
+            validOwner = true;
+          }
+        } else if (tableName === 'workout_sets') {
+          const rec = await targetDb.workout_sets.get(q.recordId);
+          if (rec && (rec.userId === cloudUserId || rec.userId === LOCAL_DEFAULT_USER_ID)) {
+            recordsToPush.push(toSnakeSet(rec, cloudUserId));
+            validOwner = true;
+          }
+        } else if (tableName === 'body_metrics') {
+          const rec = await targetDb.body_metrics.get(q.recordId);
+          if (rec && (rec.userId === cloudUserId || rec.userId === LOCAL_DEFAULT_USER_ID)) {
+            recordsToPush.push(toSnakeMetric(rec, cloudUserId));
+            validOwner = true;
+          }
+        }
+
+        if (validOwner) {
+          pushedSnapshots.push({ queueId: q.id, updatedAt: q.updatedAt });
+        }
+      }
+
+      if (recordsToPush.length > 0) {
+        const { error } = await client.from(tableName).upsert(recordsToPush, { onConflict: 'id' });
+        if (error) {
+          // Tangani konflik unique (user_id, recorded_date) pada body_metrics
+          if (tableName === 'body_metrics' && error.code === '23505') {
+            for (const rec of recordsToPush) {
+              const { error: singleErr } = await client
+                .from('body_metrics')
+                .upsert(rec, { onConflict: 'id' });
+              if (singleErr && singleErr.code === '23505') {
+                const { data: existingDateRow } = await client
+                  .from('body_metrics')
+                  .select('id')
+                  .eq('user_id', cloudUserId)
+                  .eq('recorded_date', String(rec.recorded_date))
+                  .is('deleted_at', null)
+                  .maybeSingle();
+                if (existingDateRow?.id) {
+                  await client
+                    .from('body_metrics')
+                    .update({ ...rec, id: existingDateRow.id })
+                    .eq('id', existingDateRow.id);
+                }
+              } else if (singleErr) {
+                throw new Error(`${tableName}: ${singleErr.message}`);
+              }
+            }
+          } else {
+            for (const snap of pushedSnapshots) {
+              const item = await targetDb.sync_queue.get(snap.queueId);
+              if (item) {
+                await targetDb.sync_queue.update(snap.queueId, {
+                  retryCount: item.retryCount + 1,
+                  lastError: error.message,
+                });
+              }
+            }
+            throw new Error(`${tableName}: ${error.message}`);
+          }
+        }
+        pushed += recordsToPush.length;
+      }
+
+      if (pushedSnapshots.length > 0) {
+        // Hapus antrean hanya jika tidak ada edit baru selama request network berlangsung
+        await targetDb.transaction('rw', [targetDb.sync_queue], async () => {
+          for (const snap of pushedSnapshots) {
+            const current = await targetDb.sync_queue.get(snap.queueId);
+            if (current && current.updatedAt === snap.updatedAt) {
+              await targetDb.sync_queue.delete(snap.queueId);
+            }
+          }
+        });
+      }
+    }
+
+    // Simpan last_pulled_at dari timestamp server (dikurangi overlap 5 detik untuk keamanan)
+    const nextPullIso =
+      maxServerUpdatedMs > 0
+        ? new Date(Math.max(0, maxServerUpdatedMs - 5000)).toISOString()
+        : new Date().toISOString();
+    await targetDb.sync_meta.put({ key: 'last_pulled_at', value: nextPullIso });
+    await targetDb.sync_meta.put({ key: 'last_synced_at', value: new Date().toISOString() });
+
+    return { pushed, pulled, error: null };
+  } catch (err) {
+    return {
+      pushed,
+      pulled,
+      error: err instanceof Error ? err.message : 'Gagal sinkronisasi ke Supabase',
+    };
+  } finally {
+    syncInFlight = false;
+  }
+}

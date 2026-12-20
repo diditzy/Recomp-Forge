@@ -1,0 +1,7 @@
+node_modules
+dist
+.env
+.env.local
+.qa-screenshots
+graphify-out
+*.local

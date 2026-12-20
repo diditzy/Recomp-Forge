@@ -1,0 +1,135 @@
+import { useState } from 'react';
+import { RestTimerBar } from './components/gym/RestTimerBar';
+import { AppShell, type NavTab } from './components/layout/AppShell';
+import { ExerciseDetailDrawer } from './components/program/ExerciseDetailDrawer';
+import { ProgramPage } from './components/program/ProgramPage';
+import { ProgressPage } from './components/progress/ProgressPage';
+import { TodayPage } from './components/today/TodayPage';
+import { ToolsPage } from './components/tools/ToolsPage';
+import { useAppData } from './hooks/useAppData';
+import { useRestTimer } from './hooks/useRestTimer';
+import { useSync } from './hooks/useSync';
+import { useTheme } from './hooks/useTheme';
+import type { Exercise } from './types/domain';
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<NavTab>('today');
+  const [detailExercise, setDetailExercise] = useState<Exercise | null>(null);
+
+  const { theme, toggleTheme } = useTheme();
+  const {
+    ready,
+    profile,
+    exercises,
+    templates,
+    templateExercises,
+    sessions,
+    sets,
+    bodyMetrics,
+    pendingSyncCount,
+    lastSyncedAt,
+  } = useAppData();
+
+  const sync = useSync(pendingSyncCount, lastSyncedAt);
+  const { timer, startTimer, adjustTimer, resetTimer, stopTimer, dismissNotice } = useRestTimer(
+    profile.soundEnabled,
+    profile.vibrationEnabled,
+  );
+
+  const hasActiveSession = sessions.some((s) => s.status === 'in_progress');
+
+  return (
+    <AppShell
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+      syncStatus={sync.status}
+      pendingCount={sync.pendingCount}
+      lastSyncedAt={sync.lastSyncedAt}
+      onSyncClick={sync.syncNow}
+      isDeloadActive={profile.isDeloadActive}
+    >
+      {!ready ? (
+        <div className="surface-card rounded-2xl p-8 text-center text-sm text-secondary">
+          Menyiapkan penyimpanan lokal &amp; jadwal ULPPL...
+        </div>
+      ) : (
+        <>
+          {activeTab === 'today' && (
+            <TodayPage
+              profile={profile}
+              exercises={exercises}
+              templates={templates}
+              templateExercises={templateExercises}
+              sessions={sessions}
+              sets={sets}
+              bodyMetrics={bodyMetrics}
+              onStartRestTimer={startTimer}
+              onStopRestTimer={stopTimer}
+              onOpenExerciseDetail={setDetailExercise}
+              onOpenProgramTab={() => setActiveTab('program')}
+            />
+          )}
+
+          {activeTab === 'program' && (
+            <ProgramPage
+              profile={profile}
+              exercises={exercises}
+              templates={templates}
+              templateExercises={templateExercises}
+              hasActiveSession={hasActiveSession}
+              onStartSessionFromTemplate={() => setActiveTab('today')}
+              onOpenExerciseDetail={setDetailExercise}
+            />
+          )}
+
+          {activeTab === 'progress' && (
+            <ProgressPage
+              profile={profile}
+              exercises={exercises}
+              sessions={sessions}
+              sets={sets}
+              bodyMetrics={bodyMetrics}
+            />
+          )}
+
+          {activeTab === 'tools' && (
+            <ToolsPage
+              profile={profile}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              syncStatus={sync.status}
+              pendingCount={sync.pendingCount}
+              user={sync.user}
+              lastError={sync.lastError}
+              onSyncNow={sync.syncNow}
+              onSupabaseConfigChanged={sync.bumpConfigVersion}
+            />
+          )}
+        </>
+      )}
+
+      <RestTimerBar
+        timer={timer}
+        onAdjust={adjustTimer}
+        onReset={resetTimer}
+        onSkip={stopTimer}
+        onDismissNotice={dismissNotice}
+      />
+
+      {detailExercise && (
+        <ExerciseDetailDrawer
+          exercise={detailExercise}
+          allExercises={exercises}
+          sessions={sessions}
+          sets={sets}
+          onClose={() => setDetailExercise(null)}
+          onSelectExercise={setDetailExercise}
+        />
+      )}
+    </AppShell>
+  );
+}
+
+export default App;
