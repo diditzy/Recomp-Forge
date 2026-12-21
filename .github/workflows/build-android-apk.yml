@@ -81,11 +81,14 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Install Tauri CLI (v2)
+        run: npm install --no-save @tauri-apps/cli@2
+
       - name: Generate Tauri icons from PWA icon
-        run: npx --yes @tauri-apps/cli@2 icon public/pwa-512x512.png
+        run: npm run tauri -- icon public/pwa-512x512.png
 
       - name: Initialize Tauri Android project (CI)
-        run: npx --yes @tauri-apps/cli@2 android init --ci
+        run: npm run tauri -- android init --ci
 
       - name: Inject CAMERA & VIBRATE permissions into AndroidManifest.xml
         run: |
@@ -116,9 +119,9 @@ jobs:
         run: |
           ARCH="${{ github.event.inputs.target_arch || 'aarch64' }}"
           if [ "$ARCH" = "universal" ]; then
-            npx --yes @tauri-apps/cli@2 android build --apk --debug
+            npm run tauri -- android build --apk --debug --verbose
           else
-            npx --yes @tauri-apps/cli@2 android build --apk --debug --target "$ARCH"
+            npm run tauri -- android build --apk --debug --target "$ARCH" --verbose
           fi
 
       - name: Upload APK Artifact
