@@ -23,7 +23,9 @@ interface AppShellProps {
   pendingCount: number;
   lastSyncedAt: string | null;
   onSyncClick: () => void;
+  onOpenAccountSync?: () => void;
   isDeloadActive: boolean;
+  hideMobileBottomNav?: boolean;
   children: ReactNode;
 }
 
@@ -43,7 +45,9 @@ export function AppShell({
   pendingCount,
   lastSyncedAt,
   onSyncClick,
+  onOpenAccountSync,
   isDeloadActive,
+  hideMobileBottomNav = false,
   children,
 }: AppShellProps) {
   return (
@@ -95,6 +99,7 @@ export function AppShell({
               pendingCount={pendingCount}
               lastSyncedAt={lastSyncedAt}
               onSyncClick={onSyncClick}
+              onOpenAccountSync={onOpenAccountSync}
             />
             <button
               type="button"
@@ -108,8 +113,8 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Mobile Top Header & Tab Bar */}
-      <div className="lg:hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      {/* Mobile Top Header (compact, safe-area aware) */}
+      <div className="lg:hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-safe">
         <header className="px-4 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#3B82F6]/15 border border-[#3B82F6]/40 flex items-center justify-center text-[#3B82F6] shrink-0">
@@ -128,49 +133,61 @@ export function AppShell({
               pendingCount={pendingCount}
               lastSyncedAt={lastSyncedAt}
               onSyncClick={onSyncClick}
+              onOpenAccountSync={onOpenAccountSync}
             />
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-              className="w-11 h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-center text-secondary"
+              className="w-10 h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-center text-secondary"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
           </div>
         </header>
-
-        <nav
-          aria-label="Navigasi Mobile"
-          className="px-2 pb-2 grid grid-cols-4 gap-1"
-        >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => onSelectTab(item.id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
-                  active
-                    ? 'text-[var(--ink-blue)] bg-[#3B82F6]/12 border border-[#3B82F6]/35'
-                    : 'text-secondary hover:text-[var(--ink-primary)] border border-transparent'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
       </div>
 
       {/* Main Content */}
-      <main className="flex-1 lg:pl-64 pb-28 lg:pb-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6">{children}</div>
+      <main
+        className={`flex-1 lg:pl-64 lg:pb-12 ${
+          hideMobileBottomNav
+            ? 'pb-[calc(6rem+env(safe-area-inset-bottom,0px))]'
+            : 'pb-6'
+        }`}
+      >
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6">{children}</div>
       </main>
+
+      {/* Mobile Sticky Bottom Tab Bar (1-handed thumb zone, safe-area aware, never overlaps initial scroll content) */}
+      {!hideMobileBottomNav && (
+        <nav
+          aria-label="Navigasi Mobile"
+          className="lg:hidden sticky bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur pb-safe mt-auto"
+        >
+          <div className="px-2 py-1.5 grid grid-cols-4 gap-1">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => onSelectTab(item.id)}
+                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                    active
+                      ? 'text-[var(--ink-blue)] bg-[#3B82F6]/12 border border-[#3B82F6]/35'
+                      : 'text-secondary hover:text-[var(--ink-primary)] border border-transparent'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span className="truncate max-w-full px-1">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

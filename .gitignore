@@ -8,3 +8,6 @@ graphify-out
 
 .vercel
 .env*
+
+src-tauri/target
+src-tauri/gen

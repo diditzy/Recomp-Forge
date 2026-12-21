@@ -3,6 +3,7 @@ import type { RestTimerState } from '../../hooks/useRestTimer';
 
 interface RestTimerBarProps {
   timer: RestTimerState;
+  bottomNavVisible?: boolean;
   onAdjust: (deltaSec: number) => void;
   onReset: () => void;
   onSkip: () => void;
@@ -17,6 +18,7 @@ function formatSec(totalSec: number): string {
 
 export function RestTimerBar({
   timer,
+  bottomNavVisible = true,
   onAdjust,
   onReset,
   onSkip,
@@ -24,12 +26,16 @@ export function RestTimerBar({
 }: RestTimerBarProps) {
   if (!timer.active && !timer.finishedNotice) return null;
 
+  const bottomOffsetClass = bottomNavVisible
+    ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-5'
+    : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-5';
+
   if (!timer.active && timer.finishedNotice) {
     return (
       <div
         role="alert"
         aria-live="polite"
-        className="fixed bottom-3 lg:bottom-5 left-3 right-3 lg:left-auto lg:right-6 lg:w-[420px] z-40 rounded-2xl border border-[#10B981]/50 bg-[#0F241D] text-[#ECFDF5] shadow-xl px-4 py-3 flex items-center justify-between gap-3"
+        className={`fixed ${bottomOffsetClass} left-3 right-3 lg:left-auto lg:right-6 lg:w-[420px] z-40 rounded-2xl border border-[#10B981]/50 bg-[#0F241D] text-[#ECFDF5] shadow-xl px-4 py-3 flex items-center justify-between gap-3`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <BellRing className="w-5 h-5 text-[#34D399] shrink-0" />
@@ -53,7 +59,7 @@ export function RestTimerBar({
   const pct = timer.durationSec > 0 ? Math.min(100, (timer.remainingSec / timer.durationSec) * 100) : 0;
 
   return (
-    <div className="fixed bottom-3 lg:bottom-5 left-3 right-3 lg:left-auto lg:right-6 lg:w-[440px] z-40 rounded-2xl border border-[#3B82F6]/45 bg-[var(--bg-elevated)] shadow-2xl overflow-hidden">
+    <div className={`fixed ${bottomOffsetClass} left-3 right-3 lg:left-auto lg:right-6 lg:w-[440px] z-40 rounded-2xl border border-[#3B82F6]/45 bg-[var(--bg-elevated)] shadow-2xl overflow-hidden`}>
       <div className="h-1 bg-[var(--border-subtle)] w-full">
         <div
           className="h-full bg-[#3B82F6] transition-all duration-200"

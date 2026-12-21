@@ -71,7 +71,7 @@ export function ExerciseDetailDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="surface-card w-full max-w-xl h-full overflow-y-auto p-5 sm:p-6 space-y-5 border-l border-[var(--border-subtle)]">
+      <div className="surface-card w-full max-w-xl h-full overflow-y-auto px-5 sm:px-6 pt-[calc(1.25rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] space-y-5 border-l border-[var(--border-subtle)]">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">

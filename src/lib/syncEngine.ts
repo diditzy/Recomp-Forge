@@ -474,14 +474,18 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
 
     await migrateLocalOwnerToCloudUser(cloudUserId, Boolean(existingCloudProfile), targetDb);
 
-    // 1. Pull terlebih dahulu bila belum pernah pull agar perangkat baru tidak menimpa cloud
-    const meta = await targetDb.sync_meta.get('last_pulled_at');
-    const lastPulledAt = meta?.value ?? '1970-01-01T00:00:00.000Z';
-    let maxServerUpdatedMs = parseTimestampMs(lastPulledAt);
+    // 1. Pull per-table cursor agar kegagalan schema pada satu tabel tidak memajukan cursor tabel tsb
+    const legacyMeta = await targetDb.sync_meta.get('last_pulled_at');
+    const legacyLastPulledAt = legacyMeta?.value ?? '1970-01-01T00:00:00.000Z';
 
     const pullTable = async (tableName: SyncTableName) => {
+      const cursorKey = `last_pulled_at:${tableName}`;
+      const tableMeta = await targetDb.sync_meta.get(cursorKey);
+      const lastPulledAt = tableMeta?.value ?? legacyLastPulledAt;
+      let maxTableUpdatedMs = parseTimestampMs(lastPulledAt);
       const pageSize = 1000;
       let offset = 0;
+
       while (true) {
         const { data, error } = await client
           .from(tableName)
@@ -492,16 +496,20 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
 
         if (error) {
           if (tableName === 'session_photos' && isMissingSchemaError(error)) {
+            await targetDb.sync_meta.put({ key: 'schema_missing_v2', value: 'true' });
             return;
           }
           throw new Error(`Pull ${tableName}: ${error.message}`);
+        }
+        if (tableName === 'session_photos') {
+          await targetDb.sync_meta.delete('schema_missing_v2');
         }
         if (!data || data.length === 0) break;
 
         for (const row of data as Record<string, unknown>[]) {
           const serverUpdated = String(row.updated_at ?? '');
           const serverMs = parseTimestampMs(serverUpdated);
-          if (serverMs > maxServerUpdatedMs) maxServerUpdatedMs = serverMs;
+          if (serverMs > maxTableUpdatedMs) maxTableUpdatedMs = serverMs;
 
           if (tableName === 'profiles') {
             const rowId = typeof row.id === 'string' ? row.id : '';
@@ -581,6 +589,12 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
         if (data.length < pageSize) break;
         offset += pageSize;
       }
+
+      const nextCursorIso =
+        maxTableUpdatedMs > 0
+          ? new Date(Math.max(0, maxTableUpdatedMs - 5000)).toISOString()
+          : new Date().toISOString();
+      await targetDb.sync_meta.put({ key: cursorKey, value: nextCursorIso });
     };
 
     for (const tableName of TABLE_ORDER) {
@@ -650,6 +664,9 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
 
         if (validOwner) {
           pushedSnapshots.push({ queueId: q.id, updatedAt: q.updatedAt });
+        } else {
+          // Bersihkan item yatim/tidak valid agar pendingCount tidak macet selamanya
+          await targetDb.sync_queue.delete(q.id);
         }
       }
 
@@ -665,11 +682,31 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
           });
           const retry = await client.from('profiles').upsert(legacyProfiles, { onConflict: 'id' });
           error = retry.error;
+          if (!error) {
+            await targetDb.sync_meta.put({ key: 'profiles_calendar_cols_pending', value: 'true' });
+          }
+        } else if (!error && tableName === 'profiles') {
+          await targetDb.sync_meta.delete('profiles_calendar_cols_pending');
         }
         if (error && tableName === 'session_photos' && isMissingSchemaError(error)) {
-          // Schema foto belum dijalankan di Supabase — jangan gagalkan sync data utama
+          // Schema foto belum dijalankan di Supabase — tandai & jangan gagalkan sync data utama
+          await targetDb.sync_meta.put({ key: 'schema_missing_v2', value: 'true' });
           continue;
         }
+        if (!error && tableName === 'session_photos') {
+          await targetDb.sync_meta.delete('schema_missing_v2');
+        }
+        const recordQueueError = async (errMsg: string) => {
+          for (const snap of pushedSnapshots) {
+            const item = await targetDb.sync_queue.get(snap.queueId);
+            if (item) {
+              await targetDb.sync_queue.update(snap.queueId, {
+                retryCount: item.retryCount + 1,
+                lastError: errMsg,
+              });
+            }
+          }
+        };
         if (error) {
           // Tangani konflik unique (user_id, recorded_date) pada body_metrics
           if (tableName === 'body_metrics' && error.code === '23505') {
@@ -678,33 +715,48 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
                 .from('body_metrics')
                 .upsert(rec, { onConflict: 'id' });
               if (singleErr && singleErr.code === '23505') {
-                const { data: existingDateRow } = await client
+                const { data: existingDateRow, error: lookupErr } = await client
                   .from('body_metrics')
                   .select('id')
                   .eq('user_id', cloudUserId)
                   .eq('recorded_date', String(rec.recorded_date))
                   .is('deleted_at', null)
                   .maybeSingle();
+                if (lookupErr) {
+                  await recordQueueError(lookupErr.message);
+                  throw new Error(`${tableName}: ${lookupErr.message}`);
+                }
                 if (existingDateRow?.id) {
-                  await client
+                  const { error: updateErr } = await client
                     .from('body_metrics')
                     .update({ ...rec, id: existingDateRow.id })
                     .eq('id', existingDateRow.id);
+                  if (updateErr) {
+                    await recordQueueError(updateErr.message);
+                    throw new Error(`${tableName}: ${updateErr.message}`);
+                  }
+                  const oldId = String(rec.id);
+                  if (oldId !== existingDateRow.id) {
+                    await targetDb.transaction('rw', [targetDb.body_metrics], async () => {
+                      const localRow = await targetDb.body_metrics.get(oldId);
+                      if (localRow) {
+                        await targetDb.body_metrics.delete(oldId);
+                        await targetDb.body_metrics.put({
+                          ...localRow,
+                          id: String(existingDateRow.id),
+                          userId: cloudUserId,
+                        });
+                      }
+                    });
+                  }
                 }
               } else if (singleErr) {
+                await recordQueueError(singleErr.message);
                 throw new Error(`${tableName}: ${singleErr.message}`);
               }
             }
           } else {
-            for (const snap of pushedSnapshots) {
-              const item = await targetDb.sync_queue.get(snap.queueId);
-              if (item) {
-                await targetDb.sync_queue.update(snap.queueId, {
-                  retryCount: item.retryCount + 1,
-                  lastError: error.message,
-                });
-              }
-            }
+            await recordQueueError(error.message);
             throw new Error(`${tableName}: ${error.message}`);
           }
         }
@@ -724,12 +776,6 @@ export async function runSupabaseSync(targetDb: RecompForgeDB = db): Promise<Syn
       }
     }
 
-    // Simpan last_pulled_at dari timestamp server (dikurangi overlap 5 detik untuk keamanan)
-    const nextPullIso =
-      maxServerUpdatedMs > 0
-        ? new Date(Math.max(0, maxServerUpdatedMs - 5000)).toISOString()
-        : new Date().toISOString();
-    await targetDb.sync_meta.put({ key: 'last_pulled_at', value: nextPullIso });
     await targetDb.sync_meta.put({ key: 'last_synced_at', value: new Date().toISOString() });
 
     return { pushed, pulled, error: null };

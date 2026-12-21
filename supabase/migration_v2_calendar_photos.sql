@@ -16,14 +16,37 @@ create table if not exists public.session_photos (
   recorded_date date not null,
   caption text check (caption is null or char_length(caption) <= 240),
   mime_type text not null default 'image/jpeg' check (mime_type in ('image/jpeg', 'image/webp')),
-  data_url text not null check (octet_length(data_url) <= 700000),
+  data_url text not null check (octet_length(data_url) <= 700000 and data_url ~ '^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$'),
   width integer not null check (width between 1 and 4096),
   height integer not null check (height between 1 and 4096),
   size_bytes integer not null check (size_bytes between 1 and 700000),
   created_at timestamptz not null default timezone('utc', now()),
   updated_at timestamptz not null default timezone('utc', now()),
-  deleted_at timestamptz
+  deleted_at timestamptz,
+  constraint fk_session_photos_session_own
+    foreign key (user_id, session_id)
+    references public.workout_sessions (user_id, id)
+    on delete set null (session_id)
 );
+
+-- Pastikan constraint FK dan format data_url ikut terpasang bila tabel sudah dibuat versi sebelumnya
+do $$
+begin
+  alter table public.session_photos
+    add constraint fk_session_photos_session_own
+    foreign key (user_id, session_id)
+    references public.workout_sessions (user_id, id)
+    on delete set null (session_id);
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.session_photos
+    add constraint chk_session_photos_data_url_mime
+    check (data_url ~ '^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$');
+exception when duplicate_object then null;
+end $$;
 
 create index if not exists idx_session_photos_user_date
   on public.session_photos (user_id, recorded_date desc);

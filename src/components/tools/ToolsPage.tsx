@@ -49,11 +49,46 @@ interface ToolsPageProps {
   pendingCount: number;
   user: User | null;
   lastError: string | null;
+  schemaMigrationNeeded?: boolean;
+  activeSubTab?: 'account' | 'calculators';
+  onChangeSubTab?: (tab: 'account' | 'calculators') => void;
   onSyncNow: () => Promise<void>;
   onSupabaseConfigChanged: () => void;
 }
 
 const STANDARD_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
+
+function translateSupabaseAuthError(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'Email belum terdaftar atau password salah. Jika baru pertama kali memakai aplikasi ini, pilih tab "Daftar Baru" dulu.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Email belum dikonfirmasi. Buka link verifikasi di inbox email kamu (atau matikan Confirm Email di Supabase Dashboard).';
+  }
+  if (lower.includes('user already registered')) {
+    return 'Email ini sudah terdaftar. Silakan pindah ke tab "Masuk".';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'Password minimal 6 karakter.';
+  }
+  return message;
+}
+
+function formatSyncStatusLabel(status: SyncStatusKind): string {
+  switch (status) {
+    case 'synced':
+      return 'Tersinkron';
+    case 'syncing':
+      return 'Menyinkronkan...';
+    case 'offline':
+      return 'Offline';
+    case 'error':
+      return 'Gagal Sync';
+    default:
+      return 'Lokal Saja';
+  }
+}
 
 export function ToolsPage({
   profile,
@@ -63,9 +98,20 @@ export function ToolsPage({
   pendingCount,
   user,
   lastError,
+  schemaMigrationNeeded = false,
+  activeSubTab,
+  onChangeSubTab,
   onSyncNow,
   onSupabaseConfigChanged,
 }: ToolsPageProps) {
+  const [localSubTab, setLocalSubTab] = useState<'account' | 'calculators'>('account');
+  const subTab = activeSubTab ?? localSubTab;
+  const setSubTab = (tab: 'account' | 'calculators') => {
+    setLocalSubTab(tab);
+    onChangeSubTab?.(tab);
+  };
+  const [authMode, setAuthMode] = useState<'signup' | 'signin'>('signup');
+  const [authTone, setAuthTone] = useState<'success' | 'error' | 'info'>('info');
   // Kalkulator Recomp
   const [calcWeight, setCalcWeight] = useState(profile.weightKg);
   const [calcHeight, setCalcHeight] = useState(profile.heightCm);
@@ -164,17 +210,42 @@ export function ToolsPage({
   const handleSaveSupabaseConfig = () => {
     const res = saveSupabaseConfig(sbUrl, sbKey);
     if (!res.ok) {
+      setAuthTone('error');
       setAuthMsg(res.error ?? 'Konfigurasi Supabase tidak valid.');
       return;
     }
+    if (res.normalizedUrl && res.normalizedUrl !== sbUrl) {
+      setSbUrl(res.normalizedUrl);
+    }
     onSupabaseConfigChanged();
-    setAuthMsg('Konfigurasi Supabase tervalidasi dan disimpan di browser ini.');
+    setAuthTone('success');
+    setAuthMsg('Proyek Supabase tersambung! Lanjut ke Langkah 2 untuk Daftar Baru atau Masuk.');
   };
 
   const handleAuthSubmit = async (mode: 'signin' | 'signup') => {
-    const client = getSupabaseClient();
+    // Auto-simpan kredensial bila user mengisi URL & Key valid tapi lupa menekan tombol simpan
+    let client = getSupabaseClient();
+    if (!client && sbUrl.trim() && sbKey.trim()) {
+      const saveRes = saveSupabaseConfig(sbUrl, sbKey);
+      if (!saveRes.ok) {
+        setAuthTone('error');
+        setAuthMsg(saveRes.error ?? 'Periksa kembali URL & Anon Key Supabase.');
+        return;
+      }
+      if (saveRes.normalizedUrl && saveRes.normalizedUrl !== sbUrl) {
+        setSbUrl(saveRes.normalizedUrl);
+      }
+      onSupabaseConfigChanged();
+      client = getSupabaseClient();
+    }
     if (!client) {
-      setAuthMsg('Isi URL & Anon Key Supabase yang valid terlebih dahulu.');
+      setAuthTone('error');
+      setAuthMsg('Selesaikan Langkah 1 dulu: isi Project URL & Anon Key Supabase yang valid.');
+      return;
+    }
+    if (!authEmail.trim() || !authPassword) {
+      setAuthTone('error');
+      setAuthMsg('Isi email dan password terlebih dahulu.');
       return;
     }
     setAuthMsg(null);
@@ -183,13 +254,15 @@ export function ToolsPage({
         ? client.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword })
         : client.auth.signUp({ email: authEmail.trim(), password: authPassword });
     const { error } = await fn;
-    setAuthPassword('');
     if (error) {
-      setAuthMsg(error.message);
+      setAuthTone('error');
+      setAuthMsg(translateSupabaseAuthError(error.message));
     } else {
+      setAuthPassword('');
+      setAuthTone('success');
       setAuthMsg(
         mode === 'signup'
-          ? 'Pendaftaran berhasil! Cek email verifikasi bila diaktifkan di Supabase.'
+          ? 'Pendaftaran berhasil! Cek email verifikasi bila Confirm Email aktif di Supabase.'
           : 'Berhasil masuk. Sinkronisasi berjalan otomatis.',
       );
     }
@@ -201,6 +274,7 @@ export function ToolsPage({
     await client.auth.signOut();
     await clearUserOwnedDataOnSignOut();
     setAuthPassword('');
+    setAuthTone('info');
     setAuthMsg('Keluar dari akun cloud. Data lokal akun dibersihkan untuk keamanan.');
   };
 
@@ -239,7 +313,7 @@ export function ToolsPage({
     setBackupFeedback(null);
     try {
       if (file.size > MAX_BACKUP_BYTES) {
-        throw new Error('Ukuran file backup melebihi batas 10 MB.');
+        throw new Error('Ukuran file backup melebihi batas 25 MB.');
       }
       const text = await file.text();
       const validated = parseAndValidateBackupJson(text);
@@ -269,15 +343,42 @@ export function ToolsPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">Alat, Profil &amp; Backup</h1>
-        <p className="text-sm text-secondary mt-0.5">
-          Kalkulator nutrisi recomp, estimator 1RM, pengaturan barbel, sinkronisasi Supabase, dan backup lokal.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight">Alat, Akun &amp; Backup</h1>
+          <p className="text-sm text-secondary mt-0.5">
+            Sinkronisasi cloud Supabase, backup offline, kalkulator nutrisi recomp, dan preferensi barbel.
+          </p>
+        </div>
+
+        <div className="elevated-card p-1 rounded-xl flex items-center gap-1">
+          <button
+            type="button"
+            aria-pressed={subTab === 'account'}
+            onClick={() => setSubTab('account')}
+            className={`min-h-[40px] px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
+              subTab === 'account' ? 'bg-[var(--btn-primary-bg)] text-white' : 'text-secondary'
+            }`}
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            <span>Akun &amp; Backup</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={subTab === 'calculators'}
+            onClick={() => setSubTab('calculators')}
+            className={`min-h-[40px] px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
+              subTab === 'calculators' ? 'bg-[var(--btn-primary-bg)] text-white' : 'text-secondary'
+            }`}
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            <span>Kalkulator &amp; Alat</span>
+          </button>
+        </div>
       </div>
 
       {/* Grid Kalkulator */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className={subTab === 'calculators' ? 'grid grid-cols-1 lg:grid-cols-2 gap-5' : 'hidden'}>
         {/* Kalkulator TDEE & Makro Recomp */}
         <section className="surface-card rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -537,7 +638,7 @@ export function ToolsPage({
       </div>
 
       {/* Pengaturan Gym & Tema */}
-      <section className="surface-card rounded-2xl p-5 space-y-4">
+      <section className={subTab === 'calculators' ? 'surface-card rounded-2xl p-5 space-y-4' : 'hidden'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-bold">Preferensi Timer &amp; Tampilan</h2>
           <button
@@ -607,46 +708,68 @@ export function ToolsPage({
       </section>
 
       {/* Cloud Sync (Supabase) & Backup Lokal */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className={subTab === 'account' ? 'grid grid-cols-1 lg:grid-cols-2 gap-5' : 'hidden'}>
         <section className="surface-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold flex items-center gap-2">
               <Cloud className="w-4 h-4 text-[var(--ink-blue)]" />
               <span>Sinkronisasi Cloud (Supabase)</span>
             </h2>
-            <span className="text-xs font-mono-num text-secondary">
-              {pendingCount} pending · {syncStatus}
+            <span className="text-xs font-semibold text-secondary">
+              {formatSyncStatusLabel(syncStatus)}
+              {pendingCount > 0 ? ` · ${pendingCount} antrean` : ''}
             </span>
           </div>
 
-          <p className="text-xs text-secondary leading-relaxed">
-            Jalankan file <code className="font-mono-num">supabase/schema.sql</code> di SQL Editor proyek Supabase Anda, lalu masukkan URL &amp; Anon Public Key di bawah (atau lewat <code className="font-mono-num">.env</code>).
-          </p>
+          {schemaMigrationNeeded && (
+            <div className="rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-3 py-2.5 text-xs text-[var(--ink-amber)] leading-relaxed">
+              Data latihan utama tetap tersinkron aman. Untuk ikut menyinkronkan <strong>Kalender &amp; Foto Bukti</strong> ke cloud, jalankan file <code className="font-mono-num">supabase/migration_v2_calendar_photos.sql</code> di SQL Editor Supabase.
+            </div>
+          )}
 
           {!envLocked && (
-            <div className="space-y-2.5">
-              <input
-                type="url"
-                aria-label="Supabase Project URL"
-                value={sbUrl}
-                onChange={(e) => setSbUrl(e.target.value)}
-                placeholder="https://xxxx.supabase.co"
-                className="w-full min-h-[44px] px-3 rounded-xl elevated-card text-xs font-mono-num"
-              />
-              <input
-                type="password"
-                aria-label="Supabase Anon Public Key"
-                value={sbKey}
-                onChange={(e) => setSbKey(e.target.value)}
-                placeholder="Supabase Anon Public Key"
-                className="w-full min-h-[44px] px-3 rounded-xl elevated-card text-xs font-mono-num"
-              />
+            <div className="elevated-card rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold">Langkah 1 — Hubungkan Proyek Supabase</div>
+                {Boolean(getSupabaseClient()) && (
+                  <span className="text-[11px] font-bold text-[var(--ink-emerald)]">Tersambung ✓</span>
+                )}
+              </div>
+              <p className="text-[11px] text-secondary leading-relaxed">
+                Ambil dari <strong>Supabase Dashboard → Project Settings → API Keys / Data API</strong> (gunakan <em>anon public</em> atau <em>Publishable key</em>, bukan <em>secret</em>).
+              </p>
+              <div className="space-y-1">
+                <label htmlFor="sb-project-url" className="block text-[11px] text-secondary font-semibold">
+                  Project URL
+                </label>
+                <input
+                  id="sb-project-url"
+                  type="url"
+                  value={sbUrl}
+                  onChange={(e) => setSbUrl(e.target.value)}
+                  placeholder="https://abcd1234.supabase.co"
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono-num"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="sb-anon-key" className="block text-[11px] text-secondary font-semibold">
+                  Anon Public / Publishable Key
+                </label>
+                <input
+                  id="sb-anon-key"
+                  type="password"
+                  value={sbKey}
+                  onChange={(e) => setSbKey(e.target.value)}
+                  placeholder="Tempel anon public key di sini"
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono-num"
+                />
+              </div>
               <button
                 type="button"
                 onClick={handleSaveSupabaseConfig}
-                className="min-h-[44px] px-4 rounded-xl elevated-card text-xs font-bold hover:border-[#3B82F6]/60"
+                className="min-h-[42px] px-4 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold hover:border-[#3B82F6]/60"
               >
-                Simpan Kredensial Supabase
+                Simpan Koneksi Proyek
               </button>
             </div>
           )}
@@ -678,11 +801,44 @@ export function ToolsPage({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                handleAuthSubmit('signin');
+                handleAuthSubmit(authMode);
               }}
-              className="elevated-card rounded-xl p-3.5 space-y-2.5"
+              className="elevated-card rounded-xl p-3.5 space-y-3"
             >
-              <div className="text-xs font-bold">Masuk / Daftar Akun Pribadi</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold">
+                  {envLocked ? 'Akun Pribadi (Cloud Sync)' : 'Langkah 2 — Akun Pribadi'}
+                </div>
+                <div className="flex items-center gap-1 bg-[var(--bg-surface)] p-0.5 rounded-lg border border-[var(--border-subtle)]">
+                  <button
+                    type="button"
+                    aria-pressed={authMode === 'signup'}
+                    onClick={() => setAuthMode('signup')}
+                    className={`min-h-[32px] px-2.5 rounded-md text-[11px] font-bold ${
+                      authMode === 'signup' ? 'bg-[var(--btn-primary-bg)] text-white' : 'text-secondary'
+                    }`}
+                  >
+                    Daftar Baru
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={authMode === 'signin'}
+                    onClick={() => setAuthMode('signin')}
+                    className={`min-h-[32px] px-2.5 rounded-md text-[11px] font-bold ${
+                      authMode === 'signin' ? 'bg-[var(--btn-primary-bg)] text-white' : 'text-secondary'
+                    }`}
+                  >
+                    Masuk
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-secondary leading-relaxed">
+                {authMode === 'signup'
+                  ? 'Baru pertama kali di proyek ini? Buat akun pribadi dengan email & password (minimal 6 karakter). Ini terpisah dari akun login dashboard Supabase.'
+                  : 'Sudah pernah mendaftar? Masukkan email & password akun sinkronisasi kamu.'}
+              </p>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="email"
@@ -695,34 +851,36 @@ export function ToolsPage({
                 />
                 <input
                   type="password"
-                  autoComplete="current-password"
+                  autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
                   aria-label="Password akun Supabase"
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Password"
+                  placeholder="Password (min. 6 karakter)"
                   className="min-h-[44px] px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
                 />
               </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="submit"
-                  className="min-h-[44px] px-4 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white text-xs font-bold"
-                >
-                  Masuk
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAuthSubmit('signup')}
-                  className="min-h-[44px] px-4 rounded-xl surface-card text-xs font-bold"
-                >
-                  Daftar Baru
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white text-xs font-bold"
+              >
+                {authMode === 'signup' ? 'Daftar Akun Baru' : 'Masuk ke Akun'}
+              </button>
             </form>
           )}
 
           {(authMsg || lastError) && (
-            <p role="status" className="text-xs text-[var(--ink-amber)] font-medium">
+            <p
+              role="status"
+              className={`text-xs font-medium ${
+                authMsg
+                  ? authTone === 'success'
+                    ? 'text-[var(--ink-emerald)]'
+                    : authTone === 'error'
+                      ? 'text-[var(--ink-rose)]'
+                      : 'text-[var(--ink-blue)]'
+                  : 'text-[var(--ink-rose)]'
+              }`}
+            >
               {authMsg ?? lastError}
             </p>
           )}

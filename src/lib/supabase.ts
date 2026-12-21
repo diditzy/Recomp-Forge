@@ -37,8 +37,19 @@ export function normalizeSupabaseUrl(rawUrl: string): string | null {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return null;
     if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
-    if (parsed.pathname !== '/' && parsed.pathname !== '') return null;
-    return parsed.origin;
+    const isSupabaseHost =
+      parsed.hostname.endsWith('.supabase.co') || parsed.hostname.endsWith('.supabase.in');
+    const path = parsed.pathname;
+    if (path === '/' || path === '') {
+      return parsed.origin;
+    }
+    if (
+      isSupabaseHost &&
+      /^\/(rest\/v1|auth\/v1|storage\/v1|functions\/v1)\/?$/i.test(path)
+    ) {
+      return parsed.origin;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -47,16 +58,19 @@ export function normalizeSupabaseUrl(rawUrl: string): string | null {
 export function validateSupabaseConfig(url: string, anonKey: string): { ok: boolean; error?: string; normalizedUrl?: string } {
   const normalizedUrl = normalizeSupabaseUrl(url);
   if (!normalizedUrl) {
-    return { ok: false, error: 'URL Supabase harus HTTPS root origin yang valid (contoh: https://xxxx.supabase.co).' };
+    return {
+      ok: false,
+      error: 'Tempel Project URL yang valid seperti https://abcd1234.supabase.co (tanpa /rest/v1).',
+    };
   }
   const cleanKey = anonKey.trim();
   if (cleanKey.length < 20) {
-    return { ok: false, error: 'Anon Key Supabase tidak valid.' };
+    return { ok: false, error: 'Anon Key Supabase terlalu pendek atau belum lengkap.' };
   }
   if (isPrivilegedSupabaseKey(cleanKey)) {
     return {
       ok: false,
-      error: 'Ditolak demi keamanan: jangan masukkan service_role / sb_secret_ key di browser. Gunakan anon public key.',
+      error: 'Ditolak demi keamanan: jangan masukkan service_role / sb_secret_ key di browser. Gunakan anon public key atau Publishable key.',
     };
   }
   return { ok: true, normalizedUrl };
@@ -126,7 +140,7 @@ export function getSupabaseClient(): SupabaseClient | null {
 export function saveSupabaseConfig(
   url: string,
   anonKey: string,
-): { ok: boolean; error?: string } {
+): { ok: boolean; error?: string; normalizedUrl?: string } {
   if (typeof window === 'undefined') return { ok: false, error: 'Browser tidak tersedia.' };
   const cleanUrl = url.trim();
   const cleanKey = anonKey.trim();
@@ -148,5 +162,5 @@ export function saveSupabaseConfig(
   window.localStorage.setItem(STORAGE_ANON_KEY, cleanKey);
   cachedClient = null;
   cachedKeySignature = '';
-  return { ok: true };
+  return { ok: true, normalizedUrl: validation.normalizedUrl };
 }

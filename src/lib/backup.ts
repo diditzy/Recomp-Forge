@@ -2,6 +2,7 @@ import { VALID_MUSCLE_GROUPS } from '../data/seedExercises';
 import { DEFAULT_WEEKLY_SCHEDULE, LOCAL_DEFAULT_USER_ID } from '../data/seedTemplates';
 import { db, type RecompForgeDB } from '../db/dexie';
 import { enqueueSync, nowIso } from '../db/repository';
+import { toLocalDateStringFromIso } from './date';
 import type {
   BodyMetric,
   DateOverrideMap,
@@ -474,6 +475,9 @@ export async function importBackupJson(
 
         if (activeUserId !== LOCAL_DEFAULT_USER_ID) {
           for (const p of profiles) await enqueueSync(targetDb, 'profiles', p.id, 'upsert', ts);
+          for (const ex of d.exercises) {
+            if (!ex.isSystem) await enqueueSync(targetDb, 'exercises', ex.id, ex.deletedAt ? 'delete' : 'upsert', ts);
+          }
           for (const t of d.workout_templates) await enqueueSync(targetDb, 'workout_templates', t.id, 'upsert', ts);
           for (const te of d.template_exercises) await enqueueSync(targetDb, 'template_exercises', te.id, 'upsert', ts);
           for (const s of d.workout_sessions) await enqueueSync(targetDb, 'workout_sessions', s.id, 'upsert', ts);
@@ -578,7 +582,7 @@ export async function exportWorkoutLogsCsv(targetDb: RecompForgeDB = db): Promis
       const sess = sessionMap.get(st.sessionId)!;
       const ex = exerciseMap.get(st.exerciseId);
       return [
-        escapeCsvCell(sess.startedAt.slice(0, 10)),
+        escapeCsvCell(toLocalDateStringFromIso(sess.startedAt)),
         escapeCsvCell(sess.sessionName),
         escapeCsvCell(sess.isDeload ? 'Ya' : 'Tidak'),
         escapeCsvCell(ex?.name ?? st.exerciseId),
@@ -628,6 +632,16 @@ export async function exportBodyMetricsCsv(targetDb: RecompForgeDB = db): Promis
 
 export function triggerFileDownload(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
+  // Pada Android WebView / Tauri v2, <a download> kadang no-op — coba Web Share sheet lebih dulu
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && typeof navigator !== 'undefined') {
+    const file = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
+    if (file && typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      navigator.share({ files: [file], title: filename }).catch(() => {
+        // Fallback ke download anchor jika user menutup share sheet atau WebView menolak
+      });
+      return;
+    }
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

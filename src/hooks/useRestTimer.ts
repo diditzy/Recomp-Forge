@@ -137,7 +137,14 @@ export function useRestTimer(soundEnabled = true, vibrationEnabled = true) {
 
     tick();
     const id = window.setInterval(tick, 250);
-    return () => window.clearInterval(id);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [state.active, state.endTimeMs, state.baseDurationSec, soundEnabled, vibrationEnabled, persistMeta]);
 
   const startTimer = useCallback(

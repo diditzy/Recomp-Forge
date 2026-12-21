@@ -183,7 +183,10 @@ export function computeExercisePRs(
     if (vol > bestSetVolumeKg) bestSetVolumeKg = vol;
 
     const sortTs = sess.completedAt ?? sess.startedAt;
-    const dateKey = sortTs.slice(0, 10);
+    const d = new Date(sortTs);
+    const dateKey = Number.isFinite(d.getTime())
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      : sortTs.slice(0, 10);
     const current = bySession.get(sess.id);
     if (!current) {
       bySession.set(sess.id, { sortTs, date: dateKey, est1RM: est, maxWeight: st.weightKg });

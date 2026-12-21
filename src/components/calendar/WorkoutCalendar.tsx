@@ -15,6 +15,7 @@ import {
   setWeeklyScheduleDay,
   startWorkoutSession,
 } from '../../db/repository';
+import { useTodayDate } from '../../hooks/useTodayDate';
 import {
   buildMonthGrid,
   formatIndonesianDate,
@@ -24,7 +25,6 @@ import {
   resolveDaySchedule,
   WEEKDAY_META,
 } from '../../lib/calendarSchedule';
-import { getLocalDateString } from '../../lib/date';
 import type {
   SessionPhoto,
   UserProfile,
@@ -53,7 +53,7 @@ export function WorkoutCalendar({
   hasActiveSession,
   onStartSessionFromCalendar,
 }: WorkoutCalendarProps) {
-  const todayStr = getLocalDateString();
+  const todayStr = useTodayDate();
   const todayDate = parseLocalYmd(todayStr);
 
   const [viewYear, setViewYear] = useState(todayDate.getFullYear());
@@ -122,7 +122,9 @@ export function WorkoutCalendar({
               <span>Mode Jadwal &amp; Pola Mingguan</span>
             </h2>
             <p className="text-xs text-secondary mt-0.5">
-              Atur hari latihan (Senin–Minggu) + Rest Day sesuai rutinitasmu, atau pakai antrean Rolling.
+              {scheduleMode === 'calendar'
+                ? 'Latihan terikat hari (Sen–Min) & Rest Day — cocok untuk rutinitas tetap.'
+                : 'Antrean otomatis (Upper → Lower → Push → Pull → Legs) tanpa terikat hari — tidak ada jadwal bolong.'}
             </p>
           </div>
 
@@ -154,38 +156,43 @@ export function WorkoutCalendar({
           </div>
         </div>
 
-        {/* Ringkasan Pola 7 Hari + Toggle Editor */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap gap-1.5">
-            {WEEKDAY_META.map((meta) => {
-              const tplId = weeklySchedule[String(meta.iso)];
-              const tpl = templates.find((t) => t.id === tplId) ?? null;
-              const shortLabel = tpl ? tpl.name.split(' ')[0] : 'Rest';
-              return (
-                <span
-                  key={meta.iso}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border ${
-                    tpl
-                      ? 'bg-[#3B82F6]/10 border-[#3B82F6]/30 text-[var(--ink-blue)]'
-                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-secondary'
-                  }`}
-                >
-                  {meta.short}: {shortLabel}
-                </span>
-              );
-            })}
+        {/* Ringkasan Pola 7 Hari + Toggle Editor (hanya saat mode Kalender Mingguan) */}
+        {scheduleMode === 'calendar' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap gap-1.5">
+              {WEEKDAY_META.map((meta) => {
+                const tplId = weeklySchedule[String(meta.iso)];
+                const tpl = templates.find((t) => t.id === tplId) ?? null;
+                const shortLabel = tpl ? tpl.name.split(' ')[0] : 'Rest';
+                return (
+                  <button
+                    key={meta.iso}
+                    type="button"
+                    onClick={() => setShowWeeklyEditor(true)}
+                    title={`Ubah jadwal ${meta.full}`}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      tpl
+                        ? 'bg-[#3B82F6]/10 border-[#3B82F6]/30 text-[var(--ink-blue)] hover:bg-[#3B82F6]/20'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-secondary hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {meta.short}: {shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowWeeklyEditor((v) => !v)}
+              className="min-h-[40px] px-3 rounded-xl elevated-card text-xs font-semibold hover:border-[#3B82F6]/60"
+            >
+              {showWeeklyEditor ? 'Tutup Pengaturan Hari' : 'Atur Hari (Sen–Min)'}
+            </button>
           </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => setShowWeeklyEditor((v) => !v)}
-            className="min-h-[40px] px-3 rounded-xl elevated-card text-xs font-semibold hover:border-[#3B82F6]/60"
-          >
-            {showWeeklyEditor ? 'Tutup Pengaturan Hari' : 'Atur Hari (Sen–Min)'}
-          </button>
-        </div>
-
-        {showWeeklyEditor && (
+        {scheduleMode === 'calendar' && showWeeklyEditor && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)]">
             {WEEKDAY_META.map((meta) => {
               const currentVal = weeklySchedule[String(meta.iso)] ?? '__rest__';
@@ -242,7 +249,7 @@ export function WorkoutCalendar({
                 type="button"
                 onClick={handlePrevMonth}
                 aria-label="Bulan sebelumnya"
-                className="w-9 h-9 rounded-lg elevated-card flex items-center justify-center"
+                className="w-11 h-11 rounded-lg elevated-card flex items-center justify-center"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -250,7 +257,7 @@ export function WorkoutCalendar({
                 type="button"
                 onClick={handleNextMonth}
                 aria-label="Bulan berikutnya"
-                className="w-9 h-9 rounded-lg elevated-card flex items-center justify-center"
+                className="w-11 h-11 rounded-lg elevated-card flex items-center justify-center"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -278,6 +285,8 @@ export function WorkoutCalendar({
                 badgeTone = 'bg-[#3B82F6]/8 text-[var(--ink-primary)] border-[#3B82F6]/25';
               } else if (day.status === 'today_rest') {
                 badgeTone = 'bg-[#F59E0B]/12 text-[var(--ink-amber)] border-[#F59E0B]/40';
+              } else if (day.status === 'missed') {
+                badgeTone = 'bg-[var(--bg-surface)] text-secondary border-[var(--border-subtle)] border-dashed';
               }
 
               return (
@@ -287,11 +296,11 @@ export function WorkoutCalendar({
                   onClick={() => setSelectedDateStr(dateStr)}
                   aria-label={`Pilih tanggal ${formatIndonesianDate(dateStr)}`}
                   aria-pressed={isSelected}
-                  className={`min-h-[54px] sm:min-h-[60px] p-1 rounded-xl border flex flex-col items-center justify-between transition-colors ${badgeTone} ${
+                  className={`relative min-h-[54px] sm:min-h-[60px] p-1 rounded-xl border flex flex-col items-center justify-between transition-colors ${badgeTone} ${
                     !inCurrentMonth ? 'opacity-40' : ''
-                  } ${isSelected ? 'ring-2 ring-[#3B82F6] ring-offset-1 ring-offset-[var(--bg-base)]' : ''}`}
+                  } ${isSelected ? 'ring-2 ring-[#3B82F6] ring-offset-1 ring-offset-[var(--bg-surface)]' : ''}`}
                 >
-                  <div className="w-full flex items-center justify-between px-0.5">
+                  <div className="w-full flex items-center justify-center sm:justify-between px-0.5">
                     <span
                       className={`text-xs font-mono-num font-bold ${
                         day.isToday ? 'underline decoration-2 underline-offset-2' : ''
@@ -299,15 +308,30 @@ export function WorkoutCalendar({
                     >
                       {day.dayNumber}
                     </span>
-                    {hasPhotos && <Camera className="w-3 h-3 text-[var(--ink-blue)] shrink-0" />}
+                    {hasPhotos && (
+                      <Camera className="hidden sm:block w-3 h-3 text-[var(--ink-blue)] shrink-0" />
+                    )}
                   </div>
+                  {hasPhotos && (
+                    <span
+                      aria-hidden="true"
+                      className="sm:hidden w-1.5 h-1.5 rounded-full bg-[#3B82F6] absolute top-1 right-1"
+                    />
+                  )}
 
                   <span className="text-[10px] font-semibold truncate w-full text-center leading-tight">
-                    {day.completedSessions.length > 0
-                      ? '✓ Selesai'
-                      : day.plannedTemplate
-                        ? day.plannedTemplate.name.split(' ')[0]
-                        : 'Rest'}
+                    {day.completedSessions.length > 0 ? (
+                      <>
+                        <span className="sm:hidden">✓</span>
+                        <span className="hidden sm:inline">✓ Selesai</span>
+                      </>
+                    ) : scheduleMode === 'rolling' && !day.isToday ? (
+                      '·'
+                    ) : day.plannedTemplate ? (
+                      day.plannedTemplate.name.split(' ')[0]
+                    ) : (
+                      'Rest'
+                    )}
                   </span>
                 </button>
               );

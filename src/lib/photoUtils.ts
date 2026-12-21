@@ -3,6 +3,7 @@ export const MAX_DATAURL_CHARS = 700_000;
 const SOFT_TARGET_BYTES = 320 * 1024;
 
 const SAFE_IMAGE_DATA_URL_REGEX = /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/i;
+const ALLOWED_EXT_REGEX = /\.(jpe?g|png|webp|heic|heif)$/i;
 
 export interface CompressedPhotoResult {
   dataUrl: string;
@@ -36,21 +37,6 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('Format file gambar tidak terbaca.'));
-      }
-    };
-    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
-    reader.readAsDataURL(file);
-  });
-}
-
 function renderScaledJpeg(
   img: HTMLImageElement,
   maxSide: number,
@@ -69,6 +55,9 @@ function renderScaledJpeg(
   if (!ctx) {
     throw new Error('Canvas browser tidak tersedia untuk memproses foto.');
   }
+  // Isi latar gelap agar PNG transparan tidak menjadi artefak hitam pekat
+  ctx.fillStyle = '#0E1319';
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
 
   const dataUrl = canvas.toDataURL('image/jpeg', quality);
@@ -83,25 +72,40 @@ function renderScaledJpeg(
 
 /** Compress user-selected camera/gallery image into a compact offline-friendly JPEG data URL */
 export async function compressImageFileToDataUrl(file: File): Promise<CompressedPhotoResult> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Pilih file gambar yang valid (JPG, PNG, atau WebP).');
-  }
-  if (file.type === 'image/svg+xml') {
+  const mime = (file.type || '').toLowerCase();
+  const isSvg = mime === 'image/svg+xml' || /\.svg$/i.test(file.name);
+  if (isSvg) {
     throw new Error('Format SVG tidak didukung untuk foto bukti.');
+  }
+
+  // Pada Android WebView / content:// URI, file.type kadang kosong — fallback ke ekstensi
+  const isValidType = mime
+    ? mime.startsWith('image/')
+    : ALLOWED_EXT_REGEX.test(file.name);
+  if (!isValidType) {
+    throw new Error('Pilih file gambar yang valid (JPG, PNG, atau WebP).');
   }
   if (file.size > MAX_RAW_PHOTO_BYTES) {
     throw new Error('Ukuran foto terlalu besar (maksimal 20 MB sebelum kompresi).');
   }
 
-  const rawDataUrl = await readFileAsDataUrl(file);
-  const img = await loadImageElement(rawDataUrl);
+  // Gunakan Object URL agar tidak mengalokasikan string base64 ~27 MB di heap WebView Android
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(objectUrl);
 
-  let result = renderScaledJpeg(img, 1080, 0.78);
-  if (result.sizeBytes > SOFT_TARGET_BYTES) {
-    result = renderScaledJpeg(img, 800, 0.62);
+    let result = renderScaledJpeg(img, 1080, 0.78);
+    if (result.sizeBytes > SOFT_TARGET_BYTES || !isSafeImageDataUrl(result.dataUrl)) {
+      result = renderScaledJpeg(img, 800, 0.62);
+    }
+    if (result.sizeBytes > SOFT_TARGET_BYTES || !isSafeImageDataUrl(result.dataUrl)) {
+      result = renderScaledJpeg(img, 640, 0.55);
+    }
+    if (!isSafeImageDataUrl(result.dataUrl)) {
+      throw new Error('Foto hasil kompresi masih melebihi batas ukuran aman.');
+    }
+    return result;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
   }
-  if (!isSafeImageDataUrl(result.dataUrl)) {
-    throw new Error('Foto hasil kompresi masih melebihi batas ukuran aman.');
-  }
-  return result;
 }

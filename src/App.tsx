@@ -15,6 +15,8 @@ import type { Exercise } from './types/domain';
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('today');
   const [programSubTab, setProgramSubTab] = useState<'calendar' | 'schedule' | 'catalog'>('calendar');
+  const [toolsSubTab, setToolsSubTab] = useState<'account' | 'calculators'>('account');
+  const [viewingActiveSession, setViewingActiveSession] = useState(false);
   const [detailExercise, setDetailExercise] = useState<Exercise | null>(null);
 
   const { theme, toggleTheme } = useTheme();
@@ -39,6 +41,12 @@ export function App() {
   );
 
   const hasActiveSession = sessions.some((s) => s.status === 'in_progress');
+  const isFullscreenGymView = activeTab === 'today' && hasActiveSession && viewingActiveSession;
+
+  const handleOpenAccountSync = () => {
+    setToolsSubTab('account');
+    setActiveTab('tools');
+  };
 
   return (
     <AppShell
@@ -50,7 +58,9 @@ export function App() {
       pendingCount={sync.pendingCount}
       lastSyncedAt={sync.lastSyncedAt}
       onSyncClick={sync.syncNow}
+      onOpenAccountSync={handleOpenAccountSync}
       isDeloadActive={profile.isDeloadActive}
+      hideMobileBottomNav={isFullscreenGymView}
     >
       {!ready ? (
         <div className="surface-card rounded-2xl p-8 text-center text-sm text-secondary">
@@ -68,6 +78,8 @@ export function App() {
               sets={sets}
               bodyMetrics={bodyMetrics}
               sessionPhotos={sessionPhotos}
+              viewingActiveSession={viewingActiveSession}
+              onSetViewingActiveSession={setViewingActiveSession}
               onStartRestTimer={startTimer}
               onStopRestTimer={stopTimer}
               onOpenExerciseDetail={setDetailExercise}
@@ -94,7 +106,10 @@ export function App() {
               activeSubTab={programSubTab}
               onChangeSubTab={setProgramSubTab}
               hasActiveSession={hasActiveSession}
-              onStartSessionFromTemplate={() => setActiveTab('today')}
+              onStartSessionFromTemplate={() => {
+                setViewingActiveSession(true);
+                setActiveTab('today');
+              }}
               onOpenExerciseDetail={setDetailExercise}
             />
           )}
@@ -119,6 +134,9 @@ export function App() {
               pendingCount={sync.pendingCount}
               user={sync.user}
               lastError={sync.lastError}
+              schemaMigrationNeeded={sync.schemaMigrationNeeded}
+              activeSubTab={toolsSubTab}
+              onChangeSubTab={setToolsSubTab}
               onSyncNow={sync.syncNow}
               onSupabaseConfigChanged={sync.bumpConfigVersion}
             />
@@ -128,6 +146,7 @@ export function App() {
 
       <RestTimerBar
         timer={timer}
+        bottomNavVisible={!isFullscreenGymView}
         onAdjust={adjustTimer}
         onReset={resetTimer}
         onSkip={stopTimer}

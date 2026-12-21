@@ -54,7 +54,7 @@ export function PlateCalcModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="surface-card w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4">
+      <div className="surface-card w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Disc className="w-5 h-5 text-[var(--ink-blue)]" />

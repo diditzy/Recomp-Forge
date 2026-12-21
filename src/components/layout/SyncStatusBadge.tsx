@@ -6,6 +6,7 @@ interface SyncStatusBadgeProps {
   pendingCount: number;
   lastSyncedAt: string | null;
   onSyncClick: () => void;
+  onOpenAccountSync?: () => void;
 }
 
 export function SyncStatusBadge({
@@ -13,16 +14,19 @@ export function SyncStatusBadge({
   pendingCount,
   lastSyncedAt,
   onSyncClick,
+  onOpenAccountSync,
 }: SyncStatusBadgeProps) {
   if (status === 'local_only') {
     return (
-      <span
-        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-secondary whitespace-nowrap"
-        title="Data tersimpan aman secara lokal di perangkat (IndexedDB)"
+      <button
+        type="button"
+        onClick={onOpenAccountSync ?? onSyncClick}
+        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-secondary hover:border-[#3B82F6]/50 hover:text-[var(--ink-primary)] transition-colors whitespace-nowrap"
+        title="Data tersimpan aman lokal — ketuk untuk hubungkan Supabase Cloud"
       >
         <HardDrive className="w-3.5 h-3.5 text-[var(--ink-blue)]" />
         <span>Lokal Aktif</span>
-      </span>
+      </button>
     );
   }
 

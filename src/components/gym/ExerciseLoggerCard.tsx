@@ -78,28 +78,43 @@ function SetRow({ st, setBadge, prevRef, restSecondsToStart, onUpdateSet }: SetR
       }`}
     >
       {/* Tipe Set */}
-      <button
-        type="button"
-        onClick={() => {
-          const nextType: SetType =
-            st.setType === 'working'
-              ? 'warmup'
-              : st.setType === 'warmup'
-                ? 'dropset'
-                : 'working';
-          onUpdateSet(st.id, { setType: nextType }, null);
-        }}
-        aria-label={`Ubah tipe set ${setBadge} (saat ini ${st.setType})`}
-        title="Ketuk untuk ubah tipe set (Working / Warmup / Dropset)"
-        className="min-h-[44px] min-w-[44px] rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono-num text-xs font-bold flex flex-col items-center justify-center overflow-hidden"
-      >
-        <span>{setBadge}</span>
+      <div className="flex flex-col items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            const nextType: SetType =
+              st.setType === 'working'
+                ? 'warmup'
+                : st.setType === 'warmup'
+                  ? 'dropset'
+                  : 'working';
+            onUpdateSet(st.id, { setType: nextType }, null);
+          }}
+          aria-label={`Ubah tipe set ${setBadge} (saat ini ${st.setType})`}
+          title="Ketuk untuk ubah tipe set (Working / Warmup / Dropset)"
+          className={`min-h-[44px] min-w-[44px] rounded-lg bg-[var(--bg-surface)] border font-mono-num text-xs font-bold flex items-center justify-center ${
+            st.setType === 'warmup'
+              ? 'border-[#F59E0B]/50 text-[var(--ink-amber)]'
+              : st.setType === 'dropset'
+                ? 'border-[#F43F5E]/50 text-[var(--ink-rose)]'
+                : 'border-[var(--border-subtle)] text-[var(--ink-primary)]'
+          }`}
+        >
+          <span>{setBadge}</span>
+        </button>
         {prevRef && (
-          <span className="text-[9px] text-secondary font-normal leading-none mt-0.5 truncate max-w-full px-0.5">
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateSet(st.id, { weightKg: prevRef.weightKg, reps: prevRef.reps }, null)
+            }
+            title={`Isi otomatis dari sesi lalu (${prevRef.weightKg} kg × ${prevRef.reps})`}
+            className="text-[9px] font-mono-num text-[var(--ink-blue)] hover:underline leading-none truncate max-w-[44px]"
+          >
             {prevRef.weightKg}×{prevRef.reps}
-          </span>
+          </button>
         )}
-      </button>
+      </div>
 
       {/* Beban kg */}
       <input
@@ -109,6 +124,7 @@ function SetRow({ st, setBadge, prevRef, restSecondsToStart, onUpdateSet }: SetR
         min="0"
         aria-label={`Beban kg set ${setBadge}`}
         value={weightDraft}
+        onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setWeightDraft(e.target.value)}
         onBlur={commitWeight}
         className="w-full min-w-0 min-h-[44px] px-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono-num text-sm font-bold text-center focus:outline-none focus:border-[#3B82F6]"
@@ -121,6 +137,7 @@ function SetRow({ st, setBadge, prevRef, restSecondsToStart, onUpdateSet }: SetR
         min="0"
         aria-label={`Repetisi set ${setBadge}`}
         value={repsDraft}
+        onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setRepsDraft(e.target.value)}
         onBlur={commitReps}
         className="w-full min-w-0 min-h-[44px] px-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono-num text-sm font-bold text-center focus:outline-none focus:border-[#3B82F6]"
@@ -205,6 +222,7 @@ export function ExerciseLoggerCard({
   onOpenInfo,
   onOpenPlateCalc,
 }: ExerciseLoggerCardProps) {
+  const [confirmDeleteLast, setConfirmDeleteLast] = useState(false);
   const restSeconds = slotMeta?.restSeconds ?? exercise.defaultRestSec;
   const effectiveRestForTimer = !isLastInSuperset ? null : restSeconds > 0 ? restSeconds : null;
 
@@ -291,26 +309,33 @@ export function ExerciseLoggerCard({
       </div>
 
       {/* Auto Double-Progression Nudge */}
-      <div className={`rounded-xl border px-3 py-2.5 text-xs space-y-1.5 ${nudgeStyles}`}>
-        <div className="font-bold flex flex-wrap items-center justify-between gap-2">
-          <span>{nudge.headline}</span>
-          {nudge.lastSessionSummary && (
-            <span className="font-mono-num text-[11px] opacity-90">
-              Lalu: {nudge.lastSessionSummary}
-            </span>
+      {nudge.status === 'first_session' ? (
+        <div className={`rounded-xl border px-3 py-2 text-[11px] flex items-center justify-between gap-2 ${nudgeStyles}`}>
+          <span className="font-semibold">{nudge.headline}</span>
+          <span className="opacity-85 truncate">Isi beban awal untuk acuan progresi</span>
+        </div>
+      ) : (
+        <div className={`rounded-xl border px-3 py-2.5 text-xs space-y-1.5 ${nudgeStyles}`}>
+          <div className="font-bold flex flex-wrap items-center justify-between gap-2">
+            <span>{nudge.headline}</span>
+            {nudge.lastSessionSummary && (
+              <span className="font-mono-num text-[11px] opacity-90">
+                Lalu: {nudge.lastSessionSummary}
+              </span>
+            )}
+          </div>
+          <p className="opacity-95 leading-relaxed">{nudge.detail}</p>
+          {nudge.status === 'increase_weight' && nudge.suggestedWeightKg !== null && (
+            <button
+              type="button"
+              onClick={() => onApplySuggestedWeight(exercise.id, nudge.suggestedWeightKg!)}
+              className="min-h-[36px] px-3 py-1 rounded-lg bg-[var(--bg-surface)] border border-current text-[11px] font-bold hover:opacity-90"
+            >
+              Terapkan {nudge.suggestedWeightKg} kg ke set belum selesai
+            </button>
           )}
         </div>
-        <p className="opacity-95 leading-relaxed">{nudge.detail}</p>
-        {nudge.status === 'increase_weight' && nudge.suggestedWeightKg !== null && (
-          <button
-            type="button"
-            onClick={() => onApplySuggestedWeight(exercise.id, nudge.suggestedWeightKg!)}
-            className="min-h-[36px] px-3 py-1 rounded-lg bg-[var(--bg-surface)] border border-current text-[11px] font-bold hover:opacity-90"
-          >
-            Terapkan {nudge.suggestedWeightKg} kg ke set belum selesai
-          </button>
-        )}
-      </div>
+      )}
 
       {/* Tabel Set (Compact 1-hand friendly) */}
       <div className="space-y-2">
@@ -368,12 +393,28 @@ export function ExerciseLoggerCard({
         {sortedSets.length > 1 && (
           <button
             type="button"
-            onClick={() => onDeleteSet(sortedSets[sortedSets.length - 1].id)}
-            aria-label={`Hapus set terakhir ${exercise.name}`}
-            className="min-h-[44px] px-3 rounded-xl text-xs text-secondary hover:text-[var(--ink-rose)] flex items-center gap-1"
+            onClick={() => {
+              const lastSet = sortedSets[sortedSets.length - 1];
+              if (lastSet.isCompleted && !confirmDeleteLast) {
+                setConfirmDeleteLast(true);
+                return;
+              }
+              setConfirmDeleteLast(false);
+              onDeleteSet(lastSet.id);
+            }}
+            aria-label={
+              confirmDeleteLast
+                ? `Konfirmasi hapus set terakhir ${exercise.name}`
+                : `Hapus set terakhir ${exercise.name}`
+            }
+            className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1 ${
+              confirmDeleteLast
+                ? 'bg-[#F43F5E]/15 text-[var(--ink-rose)] border border-[#F43F5E]/40'
+                : 'text-secondary hover:text-[var(--ink-rose)]'
+            }`}
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>Hapus Set</span>
+            <span>{confirmDeleteLast ? 'Hapus?' : 'Hapus Set'}</span>
           </button>
         )}
       </div>

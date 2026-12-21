@@ -264,13 +264,22 @@ export async function setWeeklyScheduleDay(
   templateId: string | null,
   targetDb: RecompForgeDB = db,
 ): Promise<UserProfile> {
-  const existing = (await targetDb.profiles.toCollection().first()) ?? createDefaultProfile();
-  const nextWeekly = {
-    ...DEFAULT_WEEKLY_SCHEDULE,
-    ...(existing.weeklySchedule ?? {}),
-    [String(weekday)]: templateId,
-  };
-  return saveProfile({ weeklySchedule: nextWeekly }, targetDb);
+  return targetDb.transaction('rw', [targetDb.profiles, targetDb.sync_queue], async () => {
+    const existing = (await targetDb.profiles.toCollection().first()) ?? createDefaultProfile();
+    const ts = nowIso();
+    const updated: UserProfile = {
+      ...existing,
+      weeklySchedule: {
+        ...DEFAULT_WEEKLY_SCHEDULE,
+        ...(existing.weeklySchedule ?? {}),
+        [String(weekday)]: templateId,
+      },
+      updatedAt: ts,
+    };
+    await targetDb.profiles.put(updated);
+    await enqueueSync(targetDb, 'profiles', updated.id, 'upsert', ts);
+    return updated;
+  });
 }
 
 export async function setDateScheduleOverride(
@@ -278,14 +287,24 @@ export async function setDateScheduleOverride(
   templateId: string | null | undefined,
   targetDb: RecompForgeDB = db,
 ): Promise<UserProfile> {
-  const existing = (await targetDb.profiles.toCollection().first()) ?? createDefaultProfile();
-  const nextOverrides = { ...(existing.dateOverrides ?? {}) };
-  if (templateId === undefined) {
-    delete nextOverrides[dateStr];
-  } else {
-    nextOverrides[dateStr] = templateId;
-  }
-  return saveProfile({ dateOverrides: nextOverrides }, targetDb);
+  return targetDb.transaction('rw', [targetDb.profiles, targetDb.sync_queue], async () => {
+    const existing = (await targetDb.profiles.toCollection().first()) ?? createDefaultProfile();
+    const nextOverrides = { ...(existing.dateOverrides ?? {}) };
+    if (templateId === undefined) {
+      delete nextOverrides[dateStr];
+    } else {
+      nextOverrides[dateStr] = templateId;
+    }
+    const ts = nowIso();
+    const updated: UserProfile = {
+      ...existing,
+      dateOverrides: nextOverrides,
+      updatedAt: ts,
+    };
+    await targetDb.profiles.put(updated);
+    await enqueueSync(targetDb, 'profiles', updated.id, 'upsert', ts);
+    return updated;
+  });
 }
 
 export async function saveSessionPhoto(
@@ -968,13 +987,20 @@ export async function loadDemoData3Weeks(targetDb: RecompForgeDB = db): Promise<
 
   await targetDb.transaction(
     'rw',
-    [targetDb.body_metrics, targetDb.workout_sessions, targetDb.workout_sets, targetDb.sync_queue],
+    [
+      targetDb.body_metrics,
+      targetDb.workout_sessions,
+      targetDb.workout_sets,
+      targetDb.session_photos,
+      targetDb.sync_queue,
+    ],
     async () => {
       // Soft-delete data lama bila sudah terhubung akun cloud; hapus langsung jika lokal
       if (userId !== LOCAL_DEFAULT_USER_ID) {
         const oldMetrics = await targetDb.body_metrics.filter((m) => m.deletedAt === null).toArray();
         const oldSessions = await targetDb.workout_sessions.filter((s) => s.deletedAt === null).toArray();
         const oldSets = await targetDb.workout_sets.filter((s) => s.deletedAt === null).toArray();
+        const oldPhotos = await targetDb.session_photos.filter((p) => p.deletedAt === null).toArray();
         for (const m of oldMetrics) {
           await targetDb.body_metrics.update(m.id, { deletedAt: ts, updatedAt: ts });
           await enqueueSync(targetDb, 'body_metrics', m.id, 'delete', ts);
@@ -987,15 +1013,21 @@ export async function loadDemoData3Weeks(targetDb: RecompForgeDB = db): Promise<
           await targetDb.workout_sets.update(st.id, { deletedAt: ts, updatedAt: ts });
           await enqueueSync(targetDb, 'workout_sets', st.id, 'delete', ts);
         }
+        for (const ph of oldPhotos) {
+          await targetDb.session_photos.update(ph.id, { deletedAt: ts, updatedAt: ts });
+          await enqueueSync(targetDb, 'session_photos', ph.id, 'delete', ts);
+        }
       } else {
         await targetDb.body_metrics.clear();
         await targetDb.workout_sessions.clear();
         await targetDb.workout_sets.clear();
+        await targetDb.session_photos.clear();
         await targetDb.sync_queue
           .filter((q) =>
             q.tableName === 'body_metrics' ||
             q.tableName === 'workout_sessions' ||
-            q.tableName === 'workout_sets',
+            q.tableName === 'workout_sets' ||
+            q.tableName === 'session_photos',
           )
           .delete();
       }
@@ -1003,9 +1035,11 @@ export async function loadDemoData3Weeks(targetDb: RecompForgeDB = db): Promise<
       await targetDb.body_metrics.bulkPut(metrics);
       await targetDb.workout_sessions.bulkPut(sessions);
       await targetDb.workout_sets.bulkPut(sets);
-      for (const m of metrics) await enqueueSync(targetDb, 'body_metrics', m.id, 'upsert', ts);
-      for (const s of sessions) await enqueueSync(targetDb, 'workout_sessions', s.id, 'upsert', ts);
-      for (const st of sets) await enqueueSync(targetDb, 'workout_sets', st.id, 'upsert', ts);
+      if (userId !== LOCAL_DEFAULT_USER_ID) {
+        for (const m of metrics) await enqueueSync(targetDb, 'body_metrics', m.id, 'upsert', ts);
+        for (const s of sessions) await enqueueSync(targetDb, 'workout_sessions', s.id, 'upsert', ts);
+        for (const st of sets) await enqueueSync(targetDb, 'workout_sets', st.id, 'upsert', ts);
+      }
     },
   );
 }

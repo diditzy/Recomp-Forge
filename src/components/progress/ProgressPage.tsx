@@ -27,7 +27,8 @@ import {
   softDeleteSession,
 } from '../../db/repository';
 import { calculateWeeklyMuscleVolume } from '../../lib/calculators';
-import { getLocalDateOffset, getLocalDateString } from '../../lib/date';
+import { getLocalDateOffset, toLocalDateStringFromIso } from '../../lib/date';
+import { useTodayDate } from '../../hooks/useTodayDate';
 import { computeExercisePRs } from '../../lib/progression';
 import {
   calculate7DayMovingAverage,
@@ -72,7 +73,7 @@ export function ProgressPage({
   const [confirmDeleteSessId, setConfirmDeleteSessId] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<SessionPhoto | null>(null);
 
-  const todayStr = getLocalDateString();
+  const todayStr = useTodayDate();
   const [logDate, setLogDate] = useState(todayStr);
   const existingForDate = useMemo(
     () => bodyMetrics.find((m) => m.recordedDate === logDate) ?? null,
@@ -100,16 +101,12 @@ export function ProgressPage({
     setSteps(existingForDate?.steps != null ? String(existingForDate.steps) : '');
     setSleepHours(existingForDate?.sleepHours != null ? String(existingForDate.sleepHours) : '');
     setCalories(
-      existingForDate?.caloriesLogged != null
-        ? String(existingForDate.caloriesLogged)
-        : String(profile.calorieTarget),
+      existingForDate?.caloriesLogged != null ? String(existingForDate.caloriesLogged) : '',
     );
     setProtein(
-      existingForDate?.proteinLoggedG != null
-        ? String(existingForDate.proteinLoggedG)
-        : String(profile.proteinTargetG),
+      existingForDate?.proteinLoggedG != null ? String(existingForDate.proteinLoggedG) : '',
     );
-  }, [logDate, todayStr, existingForDate?.updatedAt, profile.weightKg, profile.calorieTarget, profile.proteinTargetG]);
+  }, [logDate, todayStr, existingForDate?.updatedAt, profile.weightKg]);
 
   const recompEval = useMemo(
     () => evaluateRecompStatus(bodyMetrics, sessions, sets, exercises, profile),
@@ -216,7 +213,7 @@ export function ProgressPage({
           </p>
         </div>
 
-        {(bodyMetrics.length < 7 || completedSessions.length < 3) && (
+        {bodyMetrics.length === 0 && completedSessions.length === 0 && (
           <button
             type="button"
             onClick={handleLoadDemo}
@@ -481,13 +478,15 @@ export function ProgressPage({
                     tick={{ fontSize: 11, fill: 'var(--ink-secondary)' }}
                     width={42}
                   />
-                  <YAxis
-                    yAxisId="right"
-                    orientation="right"
-                    domain={['auto', 'auto']}
-                    tick={{ fontSize: 11, fill: 'var(--ink-secondary)' }}
-                    width={42}
-                  />
+                  {weightSeries.some((pt) => pt.waistCm !== null) && (
+                    <YAxis
+                      yAxisId="right"
+                      orientation="right"
+                      domain={['auto', 'auto']}
+                      tick={{ fontSize: 11, fill: 'var(--ink-secondary)' }}
+                      width={42}
+                    />
+                  )}
                   <Tooltip
                     contentStyle={{
                       backgroundColor: 'var(--bg-surface)',
@@ -708,7 +707,7 @@ export function ProgressPage({
                       )}
                     </div>
                     <div className="text-xs text-secondary font-mono-num">
-                      {(sess.completedAt ?? sess.startedAt).slice(0, 10)} · {sessSets.length} set ·{' '}
+                      {toLocalDateStringFromIso(sess.completedAt ?? sess.startedAt)} · {sessSets.length} set ·{' '}
                       {vol.toLocaleString('id-ID')} kg vol
                       {sess.cardioMinutes ? ` · Walk ${sess.cardioMinutes} mnt` : ''}
                       {sessPhotos.length > 0 ? ` · ${sessPhotos.length} foto` : ''}

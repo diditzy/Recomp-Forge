@@ -51,7 +51,7 @@ export function QuickSwapModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="surface-card w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div className="surface-card w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[85vh] flex flex-col overflow-hidden pb-safe">
         <div className="p-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-base font-bold truncate">Ganti Gerakan: {currentExercise.name}</h3>

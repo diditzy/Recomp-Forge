@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db/dexie';
 import { getSupabaseClient } from '../lib/supabase';
 import { runSupabaseSync } from '../lib/syncEngine';
 import type { SyncStatusKind } from '../types/domain';
@@ -13,6 +15,13 @@ export function useSync(pendingCount: number, lastSyncedAt: string | null) {
   const [lastError, setLastError] = useState<string | null>(null);
   const [configVersion, setConfigVersion] = useState(0);
   const syncingRef = useRef(false);
+
+  const schemaMissingMeta = useLiveQuery(
+    () => db.sync_meta.get('schema_missing_v2'),
+    [],
+    undefined,
+  );
+  const schemaMigrationNeeded = schemaMissingMeta?.value === 'true';
 
   const refreshAuth = useCallback(async () => {
     const client = getSupabaseClient();
@@ -90,7 +99,6 @@ export function useSync(pendingCount: number, lastSyncedAt: string | null) {
     if (syncing) status = 'syncing';
     else if (!isOnline) status = 'offline';
     else if (lastError) status = 'error';
-    else if (pendingCount > 0) status = 'offline';
     else status = 'synced';
   }
 
@@ -102,6 +110,7 @@ export function useSync(pendingCount: number, lastSyncedAt: string | null) {
     pendingCount,
     lastSyncedAt,
     lastError,
+    schemaMigrationNeeded,
     syncNow,
     bumpConfigVersion: () => setConfigVersion((v) => v + 1),
   };

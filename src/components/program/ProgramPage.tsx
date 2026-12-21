@@ -159,7 +159,7 @@ export function ProgramPage({
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Program &amp; Katalog</h1>
           <p className="text-sm text-secondary mt-0.5">
-            Gambaran lengkap ULPPL 5 hari, editor template, dan peta otot per gerakan.
+            Kalender jadwal mingguan, template latihan ULPPL, dan katalog gerakan beserta peta otot.
           </p>
         </div>
 
@@ -188,7 +188,7 @@ export function ProgramPage({
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>Jadwal ULPPL</span>
+            <span>Template Latihan</span>
           </button>
           <button
             type="button"

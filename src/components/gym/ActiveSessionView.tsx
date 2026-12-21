@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Footprints, Trophy } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, CheckCircle2, Eye, EyeOff, Footprints, Trash2, Trophy } from 'lucide-react';
 import {
   addSetToExerciseInSession,
   completeWorkoutSession,
@@ -9,7 +9,8 @@ import {
   swapExerciseInSession,
   updateWorkoutSet,
 } from '../../db/repository';
-import { getLocalDateString } from '../../lib/date';
+import { formatSessionDuration, getLocalDateString } from '../../lib/date';
+export { formatSessionDuration };
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
   computeDoubleProgressionNudge,
@@ -42,12 +43,6 @@ interface ActiveSessionViewProps {
   onSessionCompleted: () => void;
 }
 
-function formatDuration(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 export function ActiveSessionView({
   session,
   profile,
@@ -61,9 +56,11 @@ export function ActiveSessionView({
   onExitSessionView,
   onSessionCompleted,
 }: ActiveSessionViewProps) {
-  const [elapsedSec, setElapsedSec] = useState(() =>
-    Math.max(0, Math.floor((Date.now() - new Date(session.startedAt).getTime()) / 1000)),
-  );
+  const [elapsedSec, setElapsedSec] = useState(() => {
+    const startMs = new Date(session.startedAt).getTime();
+    return Number.isFinite(startMs) ? Math.max(0, Math.floor((Date.now() - startMs) / 1000)) : 0;
+  });
+  const [staleDismissed, setStaleDismissed] = useState(false);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [wakeLockNotice, setWakeLockNotice] = useState<string | null>(null);
   const wakeLockWantedRef = useRef(false);
@@ -151,6 +148,10 @@ export function ActiveSessionView({
       } else {
         wakeLockWantedRef.current = true;
         const sentinel = await nav.wakeLock.request('screen');
+        if (!wakeLockWantedRef.current) {
+          sentinel.release().catch(() => {});
+          return;
+        }
         sentinel.addEventListener?.('release', () => setWakeLockActive(false));
         wakeLockRef.current = sentinel;
         setWakeLockActive(true);
@@ -236,7 +237,8 @@ export function ActiveSessionView({
       notes: sessionNotes.trim() || null,
     });
     const recordedDate = getLocalDateString();
-    for (const draft of stagedPhotos) {
+    const pendingDrafts = [...stagedPhotos];
+    for (const draft of pendingDrafts) {
       await saveSessionPhoto({
         sessionId: session.id,
         recordedDate,
@@ -247,8 +249,8 @@ export function ActiveSessionView({
         height: draft.height,
         sizeBytes: draft.sizeBytes,
       });
+      setStagedPhotos((prev) => prev.filter((p) => p.tempId !== draft.tempId));
     }
-    setStagedPhotos([]);
     onStopRestTimer();
     setShowFinishModal(false);
     onSessionCompleted();
@@ -266,17 +268,21 @@ export function ActiveSessionView({
     onExitSessionView();
   };
 
+  const isStaleSession =
+    elapsedSec > 3 * 3600 || (elapsedSec > 1800 && completedSetsCount === 0);
+
   return (
     <div className="space-y-4 pb-20">
       {/* Sticky Session Control Bar */}
-      <div className="surface-card rounded-2xl p-3 sm:p-4 sticky top-0 lg:top-4 z-20 shadow-lg space-y-1.5">
+      <div className="surface-card rounded-2xl p-3 sm:p-4 sticky top-safe lg:top-4 z-20 shadow-lg space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={onExitSessionView}
-              aria-label="Kembali ke ringkasan Hari Ini"
-              className="w-11 h-11 rounded-xl elevated-card flex items-center justify-center shrink-0"
+              aria-label="Minimalkan sesi dan kembali ke Hari Ini"
+              title="Minimalkan sesi"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl elevated-card flex items-center justify-center shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -291,8 +297,8 @@ export function ActiveSessionView({
                   </span>
                 )}
               </div>
-              <div className="text-xs text-secondary font-mono-num flex items-center gap-2 truncate">
-                <span>{formatDuration(elapsedSec)}</span>
+              <div className="text-xs text-secondary font-mono-num flex items-center gap-1.5 truncate">
+                <span>{formatSessionDuration(elapsedSec)}</span>
                 <span>·</span>
                 <span>
                   {completedSetsCount}/{sessionSets.length} set
@@ -308,11 +314,25 @@ export function ActiveSessionView({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={handleDiscardSession}
+              aria-label={confirmDiscard ? 'Konfirmasi buang sesi ini' : 'Batalkan & buang sesi ini'}
+              title={confirmDiscard ? 'Ketuk lagi untuk menghapus sesi' : 'Batalkan sesi'}
+              className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 ${
+                confirmDiscard
+                  ? 'border-[#F43F5E]/60 bg-[#F43F5E]/15 text-[var(--ink-rose)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-secondary hover:text-[var(--ink-rose)]'
+              }`}
+            >
+              <Trash2 className="w-4 h-4" />
+              {confirmDiscard && <span>Buang?</span>}
+            </button>
+            <button
+              type="button"
               onClick={toggleWakeLock}
               aria-label="Jaga layar tetap menyala selama latihan"
               aria-pressed={wakeLockActive}
               title="Jaga layar tetap menyala selama latihan"
-              className={`min-h-[44px] min-w-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
+              className={`min-h-[42px] min-w-[42px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
                 wakeLockActive
                   ? 'border-[#10B981]/50 bg-[#10B981]/15 text-[var(--ink-emerald)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-secondary'
@@ -325,9 +345,10 @@ export function ActiveSessionView({
               type="button"
               onClick={() => {
                 setConfirmDiscard(false);
+                if (completedSetsCount === 0) setIncludeCardio(false);
                 setShowFinishModal(true);
               }}
-              className="min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-[var(--btn-emerald-bg)] hover:bg-[var(--btn-emerald-hover)] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5"
+              className="min-h-[42px] px-3 sm:px-4 rounded-xl bg-[var(--btn-emerald-bg)] hover:bg-[var(--btn-emerald-hover)] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Selesai</span>
@@ -341,6 +362,39 @@ export function ActiveSessionView({
           </p>
         )}
       </div>
+
+      {/* Peringatan Sesi Lama / Salah Klik */}
+      {isStaleSession && !staleDismissed && (
+        <div className="rounded-2xl border border-[#F59E0B]/45 bg-[#F59E0B]/12 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <AlertTriangle className="w-5 h-5 text-[var(--ink-amber)] shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-[var(--ink-amber)]">
+                Sesi ini sudah terbuka {formatSessionDuration(elapsedSec)} ({completedSetsCount}/{sessionSets.length} set)
+              </div>
+              <p className="text-xs text-secondary mt-0.5">
+                Kalau tadi cuma salah klik atau lupa menutup sesi, kamu bisa langsung membuangnya.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDiscardSession}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#F43F5E]/15 border border-[#F43F5E]/40 text-[var(--ink-rose)] text-xs font-bold"
+            >
+              {confirmDiscard ? 'Konfirmasi Buang?' : 'Buang Sesi'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStaleDismissed(true)}
+              className="min-h-[40px] px-3 rounded-xl elevated-card text-xs font-semibold"
+            >
+              Lanjutkan
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Daftar Kartu Gerakan */}
       <div className="space-y-4">
@@ -442,7 +496,7 @@ export function ActiveSessionView({
             }
           }}
         >
-          <div className="surface-card w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="surface-card w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-[#10B981]/15 text-[var(--ink-emerald)] flex items-center justify-center">
                 <Trophy className="w-5 h-5" />
@@ -536,6 +590,12 @@ export function ActiveSessionView({
               }
               title="Foto Bukti Latihan"
             />
+
+            {completedSetsCount === 0 && (
+              <div className="rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-3 py-2 text-xs text-[var(--ink-amber)]">
+                Belum ada set yang dicentang selesai. Kalau tadi hanya salah klik mulai, sebaiknya klik <strong>Batalkan &amp; hapus sesi ini</strong> di bawah.
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-2">
               <button

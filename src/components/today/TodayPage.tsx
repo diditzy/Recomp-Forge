@@ -2,24 +2,27 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck,
-  CalendarDays,
   Camera,
   Check,
+  CheckCircle2,
   Clock,
   Coffee,
   Dumbbell,
   Play,
   RotateCcw,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import {
   saveBodyMetric,
   setDateScheduleOverride,
+  softDeleteSession,
   startWorkoutSession,
   toggleDeloadMode,
 } from '../../db/repository';
+import { useTodayDate } from '../../hooks/useTodayDate';
 import { buildWeekStrip, formatIndonesianDate } from '../../lib/calendarSchedule';
-import { getLocalDateString } from '../../lib/date';
+import { toLocalDateStringFromIso } from '../../lib/date';
 import { detectDeloadNeed, getEffectiveTargetSets } from '../../lib/recompEngine';
 import { resolveNextRollingTemplate } from '../../lib/rollingSchedule';
 import type {
@@ -32,7 +35,7 @@ import type {
   WorkoutSet,
   WorkoutTemplate,
 } from '../../types/domain';
-import { ActiveSessionView } from '../gym/ActiveSessionView';
+import { ActiveSessionView, formatSessionDuration } from '../gym/ActiveSessionView';
 import { PhotoCaptureControl } from '../photos/PhotoCaptureControl';
 
 interface TodayPageProps {
@@ -44,6 +47,8 @@ interface TodayPageProps {
   sets: WorkoutSet[];
   bodyMetrics: BodyMetric[];
   sessionPhotos: SessionPhoto[];
+  viewingActiveSession: boolean;
+  onSetViewingActiveSession: (v: boolean) => void;
   onStartRestTimer: (seconds: number, exerciseName: string) => void;
   onStopRestTimer: () => void;
   onOpenExerciseDetail: (ex: Exercise) => void;
@@ -60,17 +65,21 @@ export function TodayPage({
   sets,
   bodyMetrics,
   sessionPhotos,
+  viewingActiveSession,
+  onSetViewingActiveSession,
   onStartRestTimer,
   onStopRestTimer,
   onOpenExerciseDetail,
   onOpenProgramTab,
   onOpenCalendarTab,
 }: TodayPageProps) {
-  const [viewingActiveSession, setViewingActiveSession] = useState(true);
   const [checkinSaved, setCheckinSaved] = useState(false);
   const [checkinError, setCheckinError] = useState<string | null>(null);
+  const [confirmDiscardBanner, setConfirmDiscardBanner] = useState(false);
+  const [confirmOptionalStart, setConfirmOptionalStart] = useState(false);
+  const [showAllExercises, setShowAllExercises] = useState(false);
 
-  const todayStr = getLocalDateString();
+  const todayStr = useTodayDate();
   const todayMetric = useMemo(
     () => bodyMetrics.find((m) => m.recordedDate === todayStr) ?? null,
     [bodyMetrics, todayStr],
@@ -117,7 +126,7 @@ export function TodayPage({
       ? (inspectedDay?.plannedTemplate ?? null)
       : inspectedDay?.isToday
         ? rolling.nextTemplate
-        : (inspectedDay?.plannedTemplate ?? null);
+        : null;
 
   const deloadAlert = useMemo(
     () => detectDeloadNeed(sessions, sets, exercises, profile),
@@ -139,8 +148,8 @@ export function TodayPage({
         onStartRestTimer={onStartRestTimer}
         onStopRestTimer={onStopRestTimer}
         onOpenExerciseDetail={onOpenExerciseDetail}
-        onExitSessionView={() => setViewingActiveSession(false)}
-        onSessionCompleted={() => setViewingActiveSession(true)}
+        onExitSessionView={() => onSetViewingActiveSession(false)}
+        onSessionCompleted={() => onSetViewingActiveSession(false)}
       />
     );
   }
@@ -153,8 +162,9 @@ export function TodayPage({
     : [];
 
   const handleStartTemplate = async (templateId: string) => {
+    setConfirmOptionalStart(false);
     await startWorkoutSession(templateId);
-    setViewingActiveSession(true);
+    onSetViewingActiveSession(true);
   };
 
   const handleSaveCheckin = async (e: React.FormEvent) => {
@@ -192,43 +202,43 @@ export function TodayPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenCalendarTab}
-            className="min-h-[42px] px-3 rounded-xl elevated-card text-xs font-bold flex items-center gap-1.5 hover:border-[#3B82F6]/60"
-          >
-            <CalendarDays className="w-4 h-4 text-[var(--ink-blue)]" />
-            <span>Kalender</span>
-          </button>
-
-          <div className="elevated-card rounded-xl px-3.5 py-2 flex items-center gap-2.5">
-            <CalendarCheck className="w-4 h-4 text-[var(--ink-emerald)]" />
-            <div className="text-xs">
-              <span className="font-mono-num font-bold text-sm text-[var(--ink-primary)]">
-                {rolling.sessionsLast7Days}
-              </span>
-              <span className="text-secondary">
-                {' '}
-                / {rolling.weeklyTargetMin}–{rolling.weeklyTargetMax} sesi (7 hari)
-              </span>
-            </div>
+        <div className="elevated-card rounded-xl px-3.5 py-2 flex items-center gap-2.5">
+          <CalendarCheck className="w-4 h-4 text-[var(--ink-emerald)]" />
+          <div className="text-xs">
+            <span className="font-mono-num font-bold text-sm text-[var(--ink-primary)]">
+              {rolling.sessionsLast7Days}
+            </span>
+            <span className="text-secondary">
+              {' '}
+              / {rolling.weeklyTargetMin}–{rolling.weeklyTargetMax} sesi (7 hari)
+            </span>
           </div>
         </div>
       </div>
 
       {/* Strip Kalender Mingguan (Sen–Min) */}
       <section className="surface-card rounded-2xl p-3 sm:p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <span className="text-xs font-bold text-secondary">
-            {formatIndonesianDate(inspectedDay?.dateStr ?? todayStr)}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-secondary">
+              {formatIndonesianDate(inspectedDay?.dateStr ?? todayStr)}
+            </span>
+            {inspectedDay && !inspectedDay.isToday && (
+              <button
+                type="button"
+                onClick={() => setInspectedDateStr(todayStr)}
+                className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#3B82F6]/15 text-[var(--ink-blue)] border border-[#3B82F6]/30"
+              >
+                Kembali ke Hari Ini
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={onOpenCalendarTab}
-            className="text-xs font-semibold text-[var(--ink-blue)] hover:underline"
+            className="text-xs font-semibold text-[var(--ink-blue)] hover:underline min-h-[32px]"
           >
-            Atur jadwal Sen–Min &amp; Kalender Bulanan
+            Kalender Bulanan →
           </button>
         </div>
         <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
@@ -241,7 +251,7 @@ export function TodayPage({
               tone = 'bg-[#3B82F6]/15 border-[#3B82F6]/60 text-[var(--ink-blue)]';
             } else if (day.isToday && day.isRestDay) {
               tone = 'bg-[#F59E0B]/12 border-[#F59E0B]/45 text-[var(--ink-amber)]';
-            } else if (!day.isRestDay) {
+            } else if (scheduleMode === 'calendar' && !day.isRestDay) {
               tone = 'bg-[#3B82F6]/8 border-[#3B82F6]/25 text-[var(--ink-primary)]';
             }
             return (
@@ -250,48 +260,94 @@ export function TodayPage({
                 type="button"
                 onClick={() => setInspectedDateStr(day.dateStr)}
                 aria-pressed={isSelected}
-                aria-label={`${day.weekdayFull} ${day.dayNumber}`}
-                className={`min-h-[58px] p-1.5 rounded-xl border flex flex-col items-center justify-between transition-colors ${tone} ${
+                aria-label={`${day.weekdayFull} ${day.dayNumber}${day.isToday ? ' (Hari Ini)' : ''}`}
+                className={`relative min-h-[60px] p-1.5 rounded-xl border flex flex-col items-center justify-between transition-colors ${tone} ${
                   isSelected ? 'ring-2 ring-[#3B82F6]' : ''
                 }`}
               >
+                {day.photos.length > 0 && (
+                  <Camera
+                    className="w-2.5 h-2.5 text-[var(--ink-blue)] absolute top-1 right-1"
+                    aria-hidden="true"
+                  />
+                )}
                 <span className="text-[10px] font-bold uppercase">{day.weekdayShort}</span>
-                <span className="text-xs font-mono-num font-extrabold">{day.dayNumber}</span>
+                <span
+                  className={`text-xs font-mono-num font-extrabold ${
+                    day.isToday ? 'underline decoration-2 underline-offset-2' : ''
+                  }`}
+                >
+                  {day.dayNumber}
+                </span>
                 <span className="text-[9px] font-semibold truncate w-full text-center">
                   {day.completedSessions.length > 0
                     ? '✓'
-                    : day.plannedTemplate
-                      ? day.plannedTemplate.name.split(' ')[0]
-                      : 'Rest'}
+                    : scheduleMode === 'rolling' && !day.isToday
+                      ? '·'
+                      : day.plannedTemplate
+                        ? day.plannedTemplate.name.split(' ')[0]
+                        : 'Rest'}
                 </span>
-                {day.photos.length > 0 && <Camera className="w-2.5 h-2.5 text-[var(--ink-blue)]" />}
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* Banner Sesi Sedang Berlangsung jika diminimize */}
-      {rolling.activeSession && (
-        <div className="rounded-2xl border border-[#3B82F6]/50 bg-[#3B82F6]/12 p-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-sm font-bold text-[var(--ink-blue)]">
-              Sesi Aktif: {rolling.activeSession.sessionName}
+      {/* Banner Sesi Sedang Berlangsung jika diminimize / ditinggal */}
+      {rolling.activeSession && (() => {
+        const activeSessSets = sets.filter((s) => s.sessionId === rolling.activeSession!.id);
+        const doneCount = activeSessSets.filter((s) => s.isCompleted).length;
+        const startMs = new Date(rolling.activeSession.startedAt).getTime();
+        const elapsed = Number.isFinite(startMs)
+          ? Math.max(0, Math.floor((Date.now() - startMs) / 1000))
+          : 0;
+        return (
+          <div className="rounded-2xl border border-[#3B82F6]/50 bg-[#3B82F6]/12 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold text-[var(--ink-blue)] truncate">
+                Sesi Aktif: {rolling.activeSession.sessionName}
+              </div>
+              <div className="text-xs text-secondary font-mono-num mt-0.5">
+                {formatSessionDuration(elapsed)} berjalan · {doneCount}/{activeSessSets.length} set selesai
+              </div>
             </div>
-            <div className="text-xs text-secondary mt-0.5">
-              Sesi masih berjalan dan tersimpan aman di perangkat.
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!confirmDiscardBanner) {
+                    setConfirmDiscardBanner(true);
+                    return;
+                  }
+                  await softDeleteSession(rolling.activeSession!.id);
+                  onStopRestTimer();
+                  setConfirmDiscardBanner(false);
+                }}
+                className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
+                  confirmDiscardBanner
+                    ? 'bg-[#F43F5E]/20 border-[#F43F5E]/50 text-[var(--ink-rose)]'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-secondary hover:text-[var(--ink-rose)]'
+                }`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{confirmDiscardBanner ? 'Hapus?' : 'Buang'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscardBanner(false);
+                  onSetViewingActiveSession(true);
+                }}
+                className="min-h-[42px] px-4 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Lanjutkan</span>
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setViewingActiveSession(true)}
-            className="min-h-[44px] px-4 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white text-sm font-bold flex items-center gap-2"
-          >
-            <Play className="w-4 h-4" />
-            <span>Lanjutkan Sesi</span>
-          </button>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Alert Deload Otomatis */}
       {deloadAlert.needed && !profile.isDeloadActive && (
@@ -313,6 +369,33 @@ export function TodayPage({
         </div>
       )}
 
+      {/* Ringkasan Sesi Selesai pada tanggal terpilih */}
+      {inspectedDay && inspectedDay.completedSessions.length > 0 && (
+        <section className="rounded-2xl border border-[#10B981]/40 bg-[#10B981]/10 p-4 space-y-2">
+          <div className="text-sm font-bold text-[var(--ink-emerald)] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              {inspectedDay.isToday ? 'Sesi Hari Ini Selesai!' : `Sesi Selesai (${inspectedDay.dateStr})`}
+            </span>
+          </div>
+          {inspectedDay.completedSessions.map((sess) => {
+            const sessSets = sets.filter(
+              (st) => st.sessionId === sess.id && st.isCompleted && st.setType === 'working',
+            );
+            const vol = Math.round(sessSets.reduce((acc, st) => acc + st.weightKg * st.reps, 0));
+            return (
+              <div key={sess.id} className="text-xs text-secondary flex flex-wrap items-center gap-2">
+                <span className="font-bold text-[var(--ink-primary)]">{sess.sessionName}</span>
+                <span className="font-mono-num">
+                  · {sessSets.length} set · {vol.toLocaleString('id-ID')} kg vol
+                  {sess.cardioMinutes ? ` · Walk ${sess.cardioMinutes} mnt` : ''}
+                </span>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       {/* Hero Sesi Terjadwal atau Rest Day */}
       {nextTpl ? (
         <section className="surface-card rounded-2xl p-5 space-y-4">
@@ -321,7 +404,7 @@ export function TodayPage({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#3B82F6]/15 text-[var(--ink-blue)]">
                   {scheduleMode === 'calendar'
-                    ? `${inspectedDay?.weekdayFull ?? 'Hari Ini'} · ${inspectedDay?.isToday ? 'Hari Ini' : inspectedDay?.dateStr}`
+                    ? `${inspectedDay?.weekdayFull ?? 'Hari Ini'} · ${inspectedDay?.isToday ? 'Hari Ini' : inspectedDay?.isPast ? 'Terlewat' : 'Mendatang'}`
                     : `Sesi Rolling #${nextTpl.orderIndex}`}
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs text-secondary font-mono-num">
@@ -341,26 +424,35 @@ export function TodayPage({
               <button
                 type="button"
                 onClick={() => handleStartTemplate(nextTpl.id)}
-                className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#2563EB]/20 transition-colors"
+                className={`w-full sm:w-auto min-h-[48px] px-6 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors ${
+                  inspectedDay && inspectedDay.completedSessions.length > 0
+                    ? 'elevated-card hover:border-[#3B82F6]/60 text-[var(--ink-primary)]'
+                    : 'bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white shadow-lg shadow-[#2563EB]/20'
+                }`}
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>Mulai Sesi Ini</span>
+                <span>
+                  {inspectedDay && inspectedDay.completedSessions.length > 0
+                    ? 'Tambah Sesi Ekstra'
+                    : 'Mulai Sesi Ini'}
+                </span>
               </button>
             )}
           </div>
 
-          {/* Preview Gerakan */}
+          {/* Preview Gerakan (ringkas 3 teratas di mobile agar Check-in mudah dijangkau) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             {nextExercises.map((te, idx) => {
               const ex = exerciseMap.get(te.exerciseId);
               if (!ex) return null;
               const effSets = getEffectiveTargetSets(te.targetSets, profile.isDeloadActive);
+              const hiddenOnMobile = !showAllExercises && idx >= 3;
               return (
                 <button
                   key={te.id}
                   type="button"
                   onClick={() => onOpenExerciseDetail(ex)}
-                  className="elevated-card rounded-xl p-3 text-left flex items-center justify-between gap-3 hover:border-[#3B82F6]/50 transition-colors"
+                  className={`${hiddenOnMobile ? 'hidden sm:flex' : 'flex'} elevated-card rounded-xl p-3 text-left items-center justify-between gap-3 hover:border-[#3B82F6]/50 transition-colors`}
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-semibold truncate">
@@ -378,12 +470,21 @@ export function TodayPage({
               );
             })}
           </div>
+          {nextExercises.length > 3 && (
+            <button
+              type="button"
+              onClick={() => setShowAllExercises((v) => !v)}
+              className="sm:hidden w-full min-h-[40px] rounded-xl elevated-card text-xs font-semibold text-[var(--ink-blue)]"
+            >
+              {showAllExercises ? 'Ringkas daftar gerakan' : `Lihat semua ${nextExercises.length} gerakan`}
+            </button>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-secondary">
             <span>
               {rolling.lastCompletedSession
-                ? `Sesi terakhir selesai: ${rolling.lastCompletedSession.sessionName} (${(rolling.lastCompletedSession.completedAt ?? rolling.lastCompletedSession.startedAt).slice(0, 10)})`
-                : 'Belum ada riwayat sesi. Mulai sesi pertama Anda hari ini.'}
+                ? `Terakhir selesai: ${rolling.lastCompletedSession.sessionName} (${toLocalDateStringFromIso(rolling.lastCompletedSession.completedAt ?? rolling.lastCompletedSession.startedAt)})`
+                : 'Belum ada riwayat sesi. Mulai sesi pertama kamu hari ini.'}
             </span>
             <div className="flex items-center gap-2">
               {scheduleMode === 'calendar' && inspectedDay && (
@@ -394,7 +495,7 @@ export function TodayPage({
                     const val = e.target.value;
                     setDateScheduleOverride(inspectedDay.dateStr, val === '__rest__' ? null : val);
                   }}
-                  className="min-h-[36px] px-2.5 rounded-lg elevated-card text-xs font-semibold"
+                  className="min-h-[40px] px-2.5 rounded-lg elevated-card text-xs font-semibold"
                 >
                   <option value="__rest__">Ubah ke Rest Day</option>
                   {templates.map((t) => (
@@ -407,12 +508,22 @@ export function TodayPage({
               <button
                 type="button"
                 onClick={onOpenProgramTab}
-                className="text-[var(--ink-blue)] font-semibold hover:underline min-h-[36px] px-1"
+                className="text-[var(--ink-blue)] font-semibold hover:underline min-h-[40px] px-1"
               >
                 Edit program
               </button>
             </div>
           </div>
+        </section>
+      ) : scheduleMode === 'rolling' && inspectedDay && !inspectedDay.isToday ? (
+        <section className="surface-card rounded-2xl p-5 space-y-2">
+          <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#3B82F6]/15 text-[var(--ink-blue)]">
+            Mode Rolling
+          </span>
+          <h2 className="text-lg font-extrabold pt-1">{formatIndonesianDate(inspectedDay.dateStr)}</h2>
+          <p className="text-xs text-secondary leading-relaxed">
+            Mode Rolling aktif — latihan berikutnya otomatis mengikuti antrean setelah sesi sebelumnya selesai (tidak terikat hari tertentu).
+          </p>
         </section>
       ) : (
         <section className="surface-card rounded-2xl p-5 space-y-3">
@@ -453,11 +564,13 @@ export function TodayPage({
         </section>
       )}
 
-      {/* Foto Bukti Hari Ini (Opsional) */}
+      {/* Foto Bukti Hari Ini (Opsional, secondary style agar tidak bersaing dengan CTA utama) */}
       <PhotoCaptureControl
         recordedDate={inspectedDay?.dateStr ?? todayStr}
         sessionId={inspectedDay?.completedSessions[0]?.id ?? null}
         existingPhotos={inspectedDay?.photos ?? []}
+        compact={(inspectedDay?.photos.length ?? 0) === 0}
+        secondaryButtons
         title={`Foto Bukti (${inspectedDay?.isToday ? 'Hari Ini' : inspectedDay?.dateStr ?? todayStr})`}
       />
 
@@ -469,7 +582,7 @@ export function TodayPage({
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold">Check-in Harian Recomp ({todayStr})</h2>
+              <h2 className="text-base font-bold">Check-in Harian ({formatIndonesianDate(todayStr)})</h2>
               <p className="text-xs text-secondary">
                 Catat cepat dalam 10 detik untuk menjaga akurasi grafik 7-hari &amp; Smart Tips.
               </p>
@@ -581,12 +694,26 @@ export function TodayPage({
           {rolling.optionalTemplate && !rolling.activeSession && (
             <button
               type="button"
-              onClick={() => handleStartTemplate(rolling.optionalTemplate!.id)}
-              className="w-full min-h-[44px] px-3 rounded-xl elevated-card hover:border-[#3B82F6]/60 text-xs font-semibold flex items-center justify-between gap-2"
+              onClick={() => {
+                if (!confirmOptionalStart) {
+                  setConfirmOptionalStart(true);
+                  return;
+                }
+                handleStartTemplate(rolling.optionalTemplate!.id);
+              }}
+              className={`w-full min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+                confirmOptionalStart
+                  ? 'border-[#3B82F6] bg-[#3B82F6]/15 text-[var(--ink-blue)]'
+                  : 'elevated-card hover:border-[#3B82F6]/60'
+              }`}
             >
               <span className="flex items-center gap-2 truncate">
                 <Dumbbell className="w-4 h-4 text-[var(--ink-blue)] shrink-0" />
-                <span className="truncate">Sesi Ke-6: Active Recovery</span>
+                <span className="truncate">
+                  {confirmOptionalStart
+                    ? 'Ketuk lagi untuk mulai Active Recovery'
+                    : 'Mulai Sesi Opsional: Active Recovery'}
+                </span>
               </span>
               <RotateCcw className="w-3.5 h-3.5 text-secondary shrink-0" />
             </button>

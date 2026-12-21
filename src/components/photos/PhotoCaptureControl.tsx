@@ -21,6 +21,8 @@ interface PhotoCaptureControlProps {
   onRemoveStagedPhoto?: (tempId: string) => void;
   title?: string;
   compact?: boolean;
+  /** Gunakan gaya sekunder agar tidak bersaing dengan CTA utama halaman */
+  secondaryButtons?: boolean;
 }
 
 export function PhotoCaptureControl({
@@ -32,6 +34,7 @@ export function PhotoCaptureControl({
   onRemoveStagedPhoto,
   title = 'Foto Bukti Latihan',
   compact = false,
+  secondaryButtons = false,
 }: PhotoCaptureControlProps) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -132,7 +135,11 @@ export function PhotoCaptureControl({
           type="button"
           disabled={busy}
           onClick={() => cameraInputRef.current?.click()}
-          className="min-h-[42px] px-3.5 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
+          className={`min-h-[42px] px-3.5 rounded-xl disabled:opacity-50 text-xs font-bold flex items-center gap-1.5 ${
+            secondaryButtons
+              ? 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[#3B82F6]/60 text-[var(--ink-primary)]'
+              : 'bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white'
+          }`}
         >
           <Camera className="w-3.5 h-3.5" />
           <span>{busy ? 'Memproses...' : 'Ambil Foto'}</span>
@@ -171,7 +178,7 @@ export function PhotoCaptureControl({
                   type="button"
                   aria-label="Hapus foto sementara"
                   onClick={() => onRemoveStagedPhoto(ph.tempId)}
-                  className="absolute top-1 right-1 w-7 h-7 rounded-lg bg-black/70 text-white flex items-center justify-center hover:bg-[#F43F5E]"
+                  className="absolute top-1 right-1 w-9 h-9 rounded-lg bg-black/75 text-white flex items-center justify-center hover:bg-[#F43F5E]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

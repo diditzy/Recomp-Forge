@@ -120,10 +120,10 @@ export function MuscleMapSvg({
       return { text: `${sets} set · Tinggi (>20)`, cls: 'bg-[#F43F5E]/15 text-[var(--ink-rose)] border-[#F43F5E]/35' };
     }
     if (primarySet.has(m)) {
-      return { text: 'Otot Primer', cls: 'bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/40' };
+      return { text: 'Otot Primer', cls: 'bg-[#EF4444]/15 text-[var(--ink-rose)] border-[#EF4444]/40' };
     }
     if (secondarySet.has(m)) {
-      return { text: 'Otot Sekunder', cls: 'bg-[#F97316]/15 text-[#FDBA74] border-[#F97316]/40' };
+      return { text: 'Otot Sekunder', cls: 'bg-[#F97316]/15 text-[var(--ink-amber)] border-[#F97316]/40' };
     }
     return { text: 'Otot Penunjang / Istirahat', cls: 'bg-[var(--bg-surface)] text-secondary border-[var(--border-subtle)]' };
   };
@@ -246,7 +246,7 @@ export function MuscleMapSvg({
                 aria-pressed={interactive && selectedMuscle === muscle ? true : undefined}
                 className={
                   interactive
-                    ? 'cursor-pointer transition-all duration-150 focus:outline-none'
+                    ? 'cursor-pointer transition-all duration-150'
                     : 'transition-all duration-150'
                 }
                 style={{
@@ -322,7 +322,7 @@ export function MuscleMapSvg({
               type="button"
               aria-pressed={view === v}
               onClick={() => setView(v)}
-              className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+              className={`min-h-[38px] px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
                 view === v ? 'bg-[var(--btn-primary-bg)] text-white' : 'text-secondary'
               }`}
             >
