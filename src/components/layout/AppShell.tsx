@@ -1,12 +1,12 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
-  Activity,
-  ClipboardList,
+  CalendarDays,
   Dumbbell,
   Flame,
   Moon,
+  Settings,
   Sun,
-  Wrench,
+  TrendingUp,
 } from 'lucide-react';
 import type { ThemeMode } from '../../hooks/useTheme';
 import type { SyncStatusKind } from '../../types/domain';
@@ -31,9 +31,9 @@ interface AppShellProps {
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Flame }[] = [
   { id: 'today', label: 'Hari Ini', icon: Flame },
-  { id: 'program', label: 'Program', icon: ClipboardList },
-  { id: 'progress', label: 'Progres', icon: Activity },
-  { id: 'tools', label: 'Alat & Akun', icon: Wrench },
+  { id: 'program', label: 'Program', icon: CalendarDays },
+  { id: 'progress', label: 'Progres', icon: TrendingUp },
+  { id: 'tools', label: 'Setelan', icon: Settings },
 ];
 
 export function AppShell({
@@ -50,8 +50,14 @@ export function AppShell({
   hideMobileBottomNav = false,
   children,
 }: AppShellProps) {
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [activeTab]);
+
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+    <div className="h-[100dvh] overflow-hidden flex flex-col lg:h-auto lg:min-h-screen lg:overflow-visible lg:flex-row bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] z-30">
         <div className="p-5 flex items-center gap-3 border-b border-[var(--border-subtle)]">
@@ -113,8 +119,8 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Mobile Top Header (compact, safe-area aware) */}
-      <div className="lg:hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-safe">
+      {/* Mobile Top Header (pinned, safe-area aware) */}
+      <div className="lg:hidden shrink-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur pt-safe">
         <header className="px-4 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#3B82F6]/15 border border-[#3B82F6]/40 flex items-center justify-center text-[#3B82F6] shrink-0">
@@ -149,20 +155,25 @@ export function AppShell({
 
       {/* Main Content */}
       <main
-        className={`flex-1 lg:pl-64 lg:pb-12 ${
-          hideMobileBottomNav
-            ? 'pb-[calc(6rem+env(safe-area-inset-bottom,0px))]'
-            : 'pb-6'
-        }`}
+        ref={mainRef}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain lg:overflow-visible lg:pl-64 lg:pb-12"
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6">{children}</div>
+        <div
+          className={`max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 ${
+            hideMobileBottomNav
+              ? 'pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-6'
+              : 'pb-6'
+          }`}
+        >
+          {children}
+        </div>
       </main>
 
-      {/* Mobile Sticky Bottom Tab Bar (1-handed thumb zone, safe-area aware, never overlaps initial scroll content) */}
+      {/* Mobile Pinned Bottom Tab Bar (always visible, independent of scroll) */}
       {!hideMobileBottomNav && (
         <nav
           aria-label="Navigasi Mobile"
-          className="lg:hidden sticky bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur pb-safe mt-auto"
+          className="lg:hidden shrink-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur pb-safe"
         >
           <div className="px-2 py-1.5 grid grid-cols-4 gap-1">
             {NAV_ITEMS.map((item) => {
@@ -174,13 +185,19 @@ export function AppShell({
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => onSelectTab(item.id)}
-                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                  className={`relative min-h-[50px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
                     active
-                      ? 'text-[var(--ink-blue)] bg-[#3B82F6]/12 border border-[#3B82F6]/35'
+                      ? 'text-[var(--ink-blue)] bg-[#3B82F6]/15 border border-[#3B82F6]/40'
                       : 'text-secondary hover:text-[var(--ink-primary)] border border-transparent'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-[#3B82F6]"
+                    />
+                  )}
+                  <Icon className="w-5 h-5" strokeWidth={active ? 2.3 : 1.9} />
                   <span className="truncate max-w-full px-1">{item.label}</span>
                 </button>
               );

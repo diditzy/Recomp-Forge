@@ -2,13 +2,17 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  BarChart3,
   BookOpen,
   CalendarDays,
+  ChevronRight,
+  Clock,
   Info,
   Layers,
   Play,
   Plus,
   Search,
+  Shield,
   Sparkles,
   Trash2,
   X,
@@ -156,11 +160,16 @@ export function ProgramPage({
     <div className="space-y-5">
       {/* Header + Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Program &amp; Katalog</h1>
-          <p className="text-sm text-secondary mt-0.5">
-            Kalender jadwal mingguan, template latihan ULPPL, dan katalog gerakan beserta peta otot.
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#3B82F6]/15 border border-[#3B82F6]/35 flex items-center justify-center text-[var(--ink-blue)] shrink-0 mt-0.5">
+            <CalendarDays className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight">Program &amp; Katalog</h1>
+            <p className="text-sm text-secondary mt-0.5">
+              Kalender jadwal mingguan, template latihan ULPPL, dan katalog gerakan beserta peta otot.
+            </p>
+          </div>
         </div>
 
         <div className="elevated-card p-1 rounded-xl flex flex-wrap items-center gap-1">
@@ -220,18 +229,21 @@ export function ProgramPage({
         <div className="space-y-5">
           {/* Deload Toggle Card */}
           <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold flex items-center gap-2">
-                <span>Mode Deload Mingguan</span>
-                {profile.isDeloadActive && (
-                  <span className="px-2 py-0.5 rounded-md text-[11px] bg-[#F59E0B]/15 text-[var(--ink-amber)]">
-                    Aktif
-                  </span>
-                )}
-              </h2>
-              <p className="text-xs text-secondary mt-0.5">
-                Saat aktif, jumlah set tiap gerakan otomatis dipangkas ~40–50% dan target RIR dinaikkan ke 2–3.
-              </p>
+            <div className="flex items-start gap-2.5">
+              <Shield className="w-4 h-4 text-[var(--ink-amber)] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-sm font-bold flex items-center gap-2">
+                  <span>Mode Deload Mingguan</span>
+                  {profile.isDeloadActive && (
+                    <span className="px-2 py-0.5 rounded-md text-[11px] bg-[#F59E0B]/15 text-[var(--ink-amber)]">
+                      Aktif
+                    </span>
+                  )}
+                </h2>
+                <p className="text-xs text-secondary mt-0.5">
+                  Saat aktif, jumlah set tiap gerakan otomatis dipangkas ~40–50% dan target RIR dinaikkan ke 2–3.
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -281,8 +293,13 @@ export function ProgramPage({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-extrabold">{currentTpl.name}</h2>
-                  <p className="text-xs text-secondary">
-                    {currentTpl.focusTag} · Estimasi ~{currentTpl.estimatedDurationMin} menit
+                  <p className="text-xs text-secondary flex flex-wrap items-center gap-1.5">
+                    <span>{currentTpl.focusTag}</span>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Estimasi ~{currentTpl.estimatedDurationMin} menit</span>
+                    </span>
                   </p>
                 </div>
 
@@ -468,11 +485,14 @@ export function ProgramPage({
           {/* Ringkasan Volume Otot + Peta Heatmap 1 Rotasi Penuh */}
           <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-bold">Distribusi Volume per Rotasi ULPPL (5 Sesi)</h2>
-                <p className="text-xs text-secondary">
-                  Primer = 1.0 set · Sekunder = 0.5 set · Ketuk otot pada gambar untuk membuka gerakan terkait di Katalog.
-                </p>
+              <div className="flex items-start gap-2.5">
+                <BarChart3 className="w-4 h-4 text-[var(--ink-blue)] shrink-0 mt-1" />
+                <div>
+                  <h2 className="text-base font-bold">Distribusi Volume per Rotasi ULPPL (5 Sesi)</h2>
+                  <p className="text-xs text-secondary">
+                    Primer = 1.0 set · Sekunder = 0.5 set · Ketuk otot pada gambar untuk membuka gerakan terkait di Katalog.
+                  </p>
+                </div>
               </div>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-4 items-start">
@@ -602,13 +622,17 @@ export function ProgramPage({
                   <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#3B82F6]/15 text-[var(--ink-blue)]">
                     {ex.equipment}
                   </span>
-                  <span className="font-mono-num text-[11px] text-secondary">
-                    Rest {ex.defaultRestSec} dtk
+                  <span className="font-mono-num text-[11px] text-secondary inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    <span>{ex.defaultRestSec} dtk</span>
                   </span>
                 </div>
                 <div className="text-sm font-bold leading-snug">{ex.name}</div>
-                <div className="text-xs text-secondary truncate">
-                  {ex.primaryMuscles.map((m) => getMuscleLabel(m)).join(', ')}
+                <div className="flex items-center justify-between gap-2 text-xs text-secondary">
+                  <span className="truncate">
+                    {ex.primaryMuscles.map((m) => getMuscleLabel(m)).join(', ')}
+                  </span>
+                  <ChevronRight className="w-4 h-4 shrink-0 opacity-75" aria-hidden="true" />
                 </div>
               </button>
             ))}

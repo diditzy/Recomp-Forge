@@ -2,13 +2,23 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
+  Calendar,
+  Camera,
+  Check,
   CheckCircle2,
   Database,
   Flame,
+  Footprints,
+  History,
   Info,
+  LineChart as LineChartIcon,
+  Moon,
+  Ruler,
   Scale,
   Trash2,
   TrendingUp,
+  Trophy,
+  Utensils,
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -206,11 +216,16 @@ export function ProgressPage({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Progres &amp; Recomp Tracker</h1>
-          <p className="text-sm text-secondary mt-0.5">
-            Pantau rata-rata BB 7 hari, lingkar perut, kekuatan Est. 1RM, dan Smart Tips otomatis.
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#10B981]/15 border border-[#10B981]/35 flex items-center justify-center text-[var(--ink-emerald)] shrink-0 mt-0.5">
+            <TrendingUp className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight">Progres &amp; Recomp Tracker</h1>
+            <p className="text-sm text-secondary mt-0.5">
+              Pantau rata-rata BB 7 hari, lingkar perut, kekuatan Est. 1RM, dan Smart Tips otomatis.
+            </p>
+          </div>
         </div>
 
         {bodyMetrics.length === 0 && completedSessions.length === 0 && (
@@ -248,7 +263,10 @@ export function ProgressPage({
 
           <div className="grid grid-cols-3 gap-2 w-full sm:w-auto">
             <div className="elevated-card rounded-xl p-2.5">
-              <div className="text-[11px] text-secondary">BB Avg 7 Hari</div>
+              <div className="flex items-center gap-1 text-[11px] text-secondary">
+                <Scale className="w-3.5 h-3.5 text-[var(--ink-blue)] shrink-0" />
+                <span>BB Avg 7 Hari</span>
+              </div>
               <div className="font-mono-num text-sm font-bold mt-0.5">
                 {recompEval.weight7dCurrent !== null ? `${recompEval.weight7dCurrent} kg` : '-'}
               </div>
@@ -260,7 +278,10 @@ export function ProgressPage({
               )}
             </div>
             <div className="elevated-card rounded-xl p-2.5">
-              <div className="text-[11px] text-secondary">Lingkar Perut</div>
+              <div className="flex items-center gap-1 text-[11px] text-secondary">
+                <Ruler className="w-3.5 h-3.5 text-[var(--ink-emerald)] shrink-0" />
+                <span>Lingkar Perut</span>
+              </div>
               <div className="font-mono-num text-sm font-bold mt-0.5">
                 {recompEval.waistDelta !== null
                   ? `${recompEval.waistDelta >= 0 ? '+' : ''}${recompEval.waistDelta} cm`
@@ -269,7 +290,10 @@ export function ProgressPage({
               <div className="text-[11px] text-secondary">Delta tren</div>
             </div>
             <div className="elevated-card rounded-xl p-2.5">
-              <div className="text-[11px] text-secondary">Est. 1RM</div>
+              <div className="flex items-center gap-1 text-[11px] text-secondary">
+                <Trophy className="w-3.5 h-3.5 text-[var(--ink-amber)] shrink-0" />
+                <span>Est. 1RM</span>
+              </div>
               <div className="font-mono-num text-sm font-bold mt-0.5">
                 {recompEval.compound1RmDeltaPct !== null
                   ? `${recompEval.compound1RmDeltaPct >= 0 ? '+' : ''}${recompEval.compound1RmDeltaPct}%`
@@ -326,8 +350,9 @@ export function ProgressPage({
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           <div>
-            <label htmlFor="metric-date" className="block text-[11px] text-secondary mb-1">
-              Tanggal
+            <label htmlFor="metric-date" className="flex items-center gap-1 text-[11px] text-secondary mb-1">
+              <Calendar className="w-3 h-3 text-[var(--ink-blue)] shrink-0" />
+              <span>Tanggal</span>
             </label>
             <input
               id="metric-date"
@@ -338,8 +363,9 @@ export function ProgressPage({
             />
           </div>
           <div>
-            <label htmlFor="metric-weight" className="block text-[11px] text-secondary mb-1">
-              BB (kg)
+            <label htmlFor="metric-weight" className="flex items-center gap-1 text-[11px] text-secondary mb-1">
+              <Scale className="w-3 h-3 text-[var(--ink-blue)] shrink-0" />
+              <span>BB (kg)</span>
             </label>
             <input
               id="metric-weight"
@@ -352,8 +378,9 @@ export function ProgressPage({
             />
           </div>
           <div>
-            <label htmlFor="metric-waist" className="block text-[11px] text-secondary mb-1">
-              Pinggang (cm)
+            <label htmlFor="metric-waist" className="flex items-center gap-1 text-[11px] text-secondary mb-1">
+              <Ruler className="w-3 h-3 text-[var(--ink-emerald)] shrink-0" />
+              <span>Pinggang (cm)</span>
             </label>
             <input
               id="metric-waist"
@@ -366,8 +393,9 @@ export function ProgressPage({
             />
           </div>
           <div>
-            <label htmlFor="metric-steps" className="block text-[11px] text-secondary mb-1">
-              Langkah
+            <label htmlFor="metric-steps" className="flex items-center gap-1 text-[11px] text-secondary mb-1">
+              <Footprints className="w-3 h-3 text-[var(--ink-amber)] shrink-0" />
+              <span>Langkah</span>
             </label>
             <input
               id="metric-steps"
@@ -379,8 +407,9 @@ export function ProgressPage({
             />
           </div>
           <div>
-            <label htmlFor="metric-sleep" className="block text-[11px] text-secondary mb-1">
-              Tidur (jam)
+            <label htmlFor="metric-sleep" className="flex items-center gap-1 text-[11px] text-secondary mb-1">
+              <Moon className="w-3 h-3 text-[var(--ink-blue)] shrink-0" />
+              <span>Tidur (jam)</span>
             </label>
             <input
               id="metric-sleep"
@@ -393,8 +422,9 @@ export function ProgressPage({
             />
           </div>
           <div>
-            <label htmlFor="metric-cal" className="block text-[11px] text-secondary mb-1">
-              Kalori
+            <label htmlFor="metric-cal" className="flex items-center gap-1 text-[11px] text-secondary mb-1">
+              <Flame className="w-3 h-3 text-[var(--ink-amber)] shrink-0" />
+              <span>Kalori</span>
             </label>
             <input
               id="metric-cal"
@@ -406,8 +436,9 @@ export function ProgressPage({
             />
           </div>
           <div>
-            <label htmlFor="metric-protein" className="block text-[11px] text-secondary mb-1">
-              Protein (g)
+            <label htmlFor="metric-protein" className="flex items-center gap-1 text-[11px] text-secondary mb-1">
+              <Utensils className="w-3 h-3 text-[var(--ink-emerald)] shrink-0" />
+              <span>Protein (g)</span>
             </label>
             <input
               id="metric-protein"
@@ -429,9 +460,10 @@ export function ProgressPage({
         <div className="flex justify-end">
           <button
             type="submit"
-            className="min-h-[44px] px-5 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white text-xs font-bold"
+            className="min-h-[44px] px-5 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white text-xs font-bold inline-flex items-center gap-1.5"
           >
-            Simpan Log Metrik
+            <Check className="w-4 h-4" />
+            <span>Simpan Log Metrik</span>
           </button>
         </div>
       </form>
@@ -441,7 +473,10 @@ export function ProgressPage({
         {/* Chart 1: Berat Badan 7-hari & Lingkar Perut */}
         <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold">BB 7-Hari vs Lingkar Perut</h2>
+            <h2 className="text-base font-bold flex items-center gap-2">
+              <LineChartIcon className="w-4 h-4 text-[var(--ink-blue)]" />
+              <span>BB 7-Hari vs Lingkar Perut</span>
+            </h2>
             <div className="flex items-center gap-1">
               {([14, 30, 90] as const).map((d) => (
                 <button
@@ -678,7 +713,10 @@ export function ProgressPage({
 
       {/* Riwayat Sesi */}
       <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
-        <h2 className="text-base font-bold">Riwayat Sesi Selesai ({completedSessions.length})</h2>
+        <h2 className="text-base font-bold flex items-center gap-2">
+          <History className="w-4 h-4 text-[var(--ink-blue)]" />
+          <span>Riwayat Sesi Selesai ({completedSessions.length})</span>
+        </h2>
         {completedSessions.length === 0 ? (
           <p className="text-xs text-secondary">Belum ada sesi gym yang diselesaikan.</p>
         ) : (
@@ -766,7 +804,10 @@ export function ProgressPage({
       {sessionPhotos.length > 0 && (
         <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold">Galeri Bukti Latihan ({sessionPhotos.length})</h2>
+            <h2 className="text-base font-bold flex items-center gap-2">
+              <Camera className="w-4 h-4 text-[var(--ink-blue)]" />
+              <span>Galeri Bukti Latihan ({sessionPhotos.length})</span>
+            </h2>
             <span className="text-xs text-secondary">Ketuk foto untuk memperbesar</span>
           </div>
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">

@@ -2,16 +2,24 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck,
+  CalendarDays,
   Camera,
   Check,
   CheckCircle2,
+  ChevronRight,
+  ClipboardCheck,
   Clock,
   Coffee,
   Dumbbell,
+  Flame,
+  Footprints,
+  Moon,
   Play,
   RotateCcw,
+  Scale,
   Sparkles,
   Trash2,
+  Utensils,
 } from 'lucide-react';
 import {
   saveBodyMetric,
@@ -190,36 +198,49 @@ export function TodayPage({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Header Ringkas */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Hari Ini</h1>
-          <p className="text-sm text-secondary mt-0.5">
-            {scheduleMode === 'calendar'
-              ? 'Jadwal mingguan terikat hari & tanggal — fleksibel tukar sesi atau Rest Day kapan saja.'
-              : 'Jadwal rolling ULPPL — lanjut dari sesi terakhir tanpa takut jadwal bolong.'}
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2.5 sm:items-start sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#3B82F6]/15 border border-[#3B82F6]/35 flex items-center justify-center text-[var(--ink-blue)] shrink-0 sm:mt-0.5">
+            <Flame className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight">Hari Ini</h1>
+            <p className="hidden sm:block text-sm text-secondary mt-0.5">
+              {scheduleMode === 'calendar'
+                ? 'Jadwal mingguan terikat hari & tanggal — fleksibel tukar sesi atau Rest Day kapan saja.'
+                : 'Jadwal rolling ULPPL — lanjut dari sesi terakhir tanpa takut jadwal bolong.'}
+            </p>
+          </div>
         </div>
 
-        <div className="elevated-card rounded-xl px-3.5 py-2 flex items-center gap-2.5">
-          <CalendarCheck className="w-4 h-4 text-[var(--ink-emerald)]" />
-          <div className="text-xs">
+        <div className="elevated-card rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2 shrink-0">
+          <CalendarCheck className="w-4 h-4 text-[var(--ink-emerald)] shrink-0" />
+          <div className="text-xs whitespace-nowrap">
             <span className="font-mono-num font-bold text-sm text-[var(--ink-primary)]">
               {rolling.sessionsLast7Days}
             </span>
             <span className="text-secondary">
               {' '}
-              / {rolling.weeklyTargetMin}–{rolling.weeklyTargetMax} sesi (7 hari)
+              / {rolling.weeklyTargetMin}–{rolling.weeklyTargetMax} sesi
+              <span className="hidden sm:inline"> (7 hari)</span>
             </span>
           </div>
         </div>
+
+        <p className="sm:hidden w-full text-xs text-secondary leading-relaxed">
+          {scheduleMode === 'calendar'
+            ? 'Jadwal mingguan terikat hari & tanggal — fleksibel tukar sesi atau Rest Day kapan saja.'
+            : 'Jadwal rolling ULPPL — lanjut dari sesi terakhir tanpa takut jadwal bolong.'}
+        </p>
       </div>
 
       {/* Strip Kalender Mingguan (Sen–Min) */}
       <section className="surface-card rounded-2xl p-3 sm:p-4 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2">
+            <CalendarDays className="w-3.5 h-3.5 text-[var(--ink-blue)] shrink-0" />
             <span className="text-xs font-bold text-secondary">
               {formatIndonesianDate(inspectedDay?.dateStr ?? todayStr)}
             </span>
@@ -261,7 +282,7 @@ export function TodayPage({
                 onClick={() => setInspectedDateStr(day.dateStr)}
                 aria-pressed={isSelected}
                 aria-label={`${day.weekdayFull} ${day.dayNumber}${day.isToday ? ' (Hari Ini)' : ''}`}
-                className={`relative min-h-[60px] p-1.5 rounded-xl border flex flex-col items-center justify-between transition-colors ${tone} ${
+                className={`relative min-h-[58px] px-1 py-1.5 sm:p-1.5 rounded-xl border flex flex-col items-center justify-between transition-colors ${tone} ${
                   isSelected ? 'ring-2 ring-[#3B82F6]' : ''
                 }`}
               >
@@ -279,14 +300,22 @@ export function TodayPage({
                 >
                   {day.dayNumber}
                 </span>
-                <span className="text-[9px] font-semibold truncate w-full text-center">
-                  {day.completedSessions.length > 0
-                    ? '✓'
-                    : scheduleMode === 'rolling' && !day.isToday
-                      ? '·'
-                      : day.plannedTemplate
-                        ? day.plannedTemplate.name.split(' ')[0]
-                        : 'Rest'}
+                <span className="text-[9px] font-semibold truncate w-full text-center flex items-center justify-center gap-0.5">
+                  {day.completedSessions.length > 0 ? (
+                    <CheckCircle2 className="w-3 h-3 text-[var(--ink-emerald)]" aria-label="Selesai" />
+                  ) : scheduleMode === 'rolling' && !day.isToday ? (
+                    '·'
+                  ) : day.plannedTemplate ? (
+                    <>
+                      <Dumbbell className="hidden sm:inline-block w-2.5 h-2.5 shrink-0 opacity-80" aria-hidden="true" />
+                      <span className="truncate">{day.plannedTemplate.name.split(' ')[0]}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Coffee className="hidden sm:inline-block w-2.5 h-2.5 shrink-0 opacity-80" aria-hidden="true" />
+                      <span>Rest</span>
+                    </>
+                  )}
                 </span>
               </button>
             );
@@ -398,8 +427,8 @@ export function TodayPage({
 
       {/* Hero Sesi Terjadwal atau Rest Day */}
       {nextTpl ? (
-        <section className="surface-card rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+        <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3 sm:space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#3B82F6]/15 text-[var(--ink-blue)]">
@@ -416,7 +445,12 @@ export function TodayPage({
                   </span>
                 )}
               </div>
-              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">{nextTpl.name}</h2>
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight flex items-center gap-2.5 pt-0.5">
+                <span className="w-8 h-8 rounded-lg bg-[#3B82F6]/15 border border-[#3B82F6]/35 flex items-center justify-center text-[var(--ink-blue)] shrink-0">
+                  <Dumbbell className="w-4 h-4" />
+                </span>
+                <span>{nextTpl.name}</span>
+              </h2>
               <p className="text-sm text-secondary">{nextTpl.focusTag}</p>
             </div>
 
@@ -440,13 +474,13 @@ export function TodayPage({
             )}
           </div>
 
-          {/* Preview Gerakan (ringkas 3 teratas di mobile agar Check-in mudah dijangkau) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          {/* Preview Gerakan (ringkas 2 teratas di mobile agar Hero Card muat penuh di atas fold) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5 pt-0.5 sm:pt-1">
             {nextExercises.map((te, idx) => {
               const ex = exerciseMap.get(te.exerciseId);
               if (!ex) return null;
               const effSets = getEffectiveTargetSets(te.targetSets, profile.isDeloadActive);
-              const hiddenOnMobile = !showAllExercises && idx >= 3;
+              const hiddenOnMobile = !showAllExercises && idx >= 2;
               return (
                 <button
                   key={te.id}
@@ -463,14 +497,17 @@ export function TodayPage({
                       {ex.equipment} · Rest {te.restSeconds} dtk
                     </div>
                   </div>
-                  <span className="font-mono-num text-xs font-bold px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0">
-                    {effSets}×{te.repMin}–{te.repMax}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono-num text-xs font-bold px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                      {effSets}×{te.repMin}–{te.repMax}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-secondary" aria-hidden="true" />
+                  </div>
                 </button>
               );
             })}
           </div>
-          {nextExercises.length > 3 && (
+          {nextExercises.length > 2 && (
             <button
               type="button"
               onClick={() => setShowAllExercises((v) => !v)}
@@ -581,11 +618,14 @@ export function TodayPage({
           className="lg:col-span-2 surface-card rounded-2xl p-4 sm:p-5 space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold">Check-in Harian ({formatIndonesianDate(todayStr)})</h2>
-              <p className="text-xs text-secondary">
-                Catat cepat dalam 10 detik untuk menjaga akurasi grafik 7-hari &amp; Smart Tips.
-              </p>
+            <div className="flex items-start gap-2.5">
+              <ClipboardCheck className="w-4 h-4 text-[var(--ink-blue)] shrink-0 mt-1" />
+              <div>
+                <h2 className="text-base font-bold">Check-in Harian ({formatIndonesianDate(todayStr)})</h2>
+                <p className="text-xs text-secondary">
+                  Catat cepat dalam 10 detik untuk menjaga akurasi grafik 7-hari &amp; Smart Tips.
+                </p>
+              </div>
             </div>
             {checkinSaved && (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-emerald)]">
@@ -596,8 +636,9 @@ export function TodayPage({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div>
-              <label htmlFor="checkin-weight" className="block text-xs text-secondary mb-1">
-                BB Pagi (kg)
+              <label htmlFor="checkin-weight" className="flex items-center gap-1 text-xs text-secondary mb-1">
+                <Scale className="w-3.5 h-3.5 text-[var(--ink-blue)] shrink-0" />
+                <span>BB Pagi (kg)</span>
               </label>
               <input
                 id="checkin-weight"
@@ -610,8 +651,9 @@ export function TodayPage({
               />
             </div>
             <div>
-              <label htmlFor="checkin-protein" className="block text-xs text-secondary mb-1">
-                Protein (g)
+              <label htmlFor="checkin-protein" className="flex items-center gap-1 text-xs text-secondary mb-1">
+                <Utensils className="w-3.5 h-3.5 text-[var(--ink-emerald)] shrink-0" />
+                <span>Protein (g)</span>
               </label>
               <input
                 id="checkin-protein"
@@ -623,8 +665,9 @@ export function TodayPage({
               />
             </div>
             <div>
-              <label htmlFor="checkin-steps" className="block text-xs text-secondary mb-1">
-                Langkah
+              <label htmlFor="checkin-steps" className="flex items-center gap-1 text-xs text-secondary mb-1">
+                <Footprints className="w-3.5 h-3.5 text-[var(--ink-amber)] shrink-0" />
+                <span>Langkah</span>
               </label>
               <input
                 id="checkin-steps"
@@ -637,8 +680,9 @@ export function TodayPage({
               />
             </div>
             <div>
-              <label htmlFor="checkin-sleep" className="block text-xs text-secondary mb-1">
-                Tidur (jam)
+              <label htmlFor="checkin-sleep" className="flex items-center gap-1 text-xs text-secondary mb-1">
+                <Moon className="w-3.5 h-3.5 text-[var(--ink-blue)] shrink-0" />
+                <span>Tidur (jam)</span>
               </label>
               <input
                 id="checkin-sleep"
@@ -661,9 +705,10 @@ export function TodayPage({
           <div className="flex justify-end">
             <button
               type="submit"
-              className="min-h-[44px] px-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[#3B82F6]/60 text-xs font-bold"
+              className="min-h-[44px] px-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[#3B82F6]/60 text-xs font-bold inline-flex items-center gap-1.5"
             >
-              Simpan Check-in Hari Ini
+              <Check className="w-3.5 h-3.5 text-[var(--ink-emerald)]" />
+              <span>Simpan Check-in Hari Ini</span>
             </button>
           </div>
         </form>
@@ -677,13 +722,19 @@ export function TodayPage({
             </h2>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="elevated-card rounded-xl p-2.5">
-                <div className="text-secondary">Kalori Recomp</div>
+                <div className="flex items-center gap-1 text-secondary">
+                  <Flame className="w-3.5 h-3.5 text-[var(--ink-amber)] shrink-0" />
+                  <span>Kalori Recomp</span>
+                </div>
                 <div className="font-mono-num font-bold text-sm mt-0.5">
                   {profile.calorieTarget} kkal
                 </div>
               </div>
               <div className="elevated-card rounded-xl p-2.5">
-                <div className="text-secondary">Protein Target</div>
+                <div className="flex items-center gap-1 text-secondary">
+                  <Utensils className="w-3.5 h-3.5 text-[var(--ink-emerald)] shrink-0" />
+                  <span>Protein Target</span>
+                </div>
                 <div className="font-mono-num font-bold text-sm text-[var(--ink-emerald)] mt-0.5">
                   {profile.proteinTargetG} g/hari
                 </div>

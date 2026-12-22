@@ -274,7 +274,7 @@ export function ActiveSessionView({
   return (
     <div className="space-y-4 pb-20">
       {/* Sticky Session Control Bar */}
-      <div className="surface-card rounded-2xl p-3 sm:p-4 sticky top-safe lg:top-4 z-20 shadow-lg space-y-1.5">
+      <div className="surface-card rounded-2xl p-3 sm:p-4 sticky top-2 lg:top-4 z-20 shadow-lg space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button

@@ -30,8 +30,8 @@ export default defineConfig({
               short_name: 'RecompForge',
               description:
                 'Jadwal ULPPL rolling offline-first, double-progression tracker, rest timer, dan analitik body recomposition.',
-              theme_color: '#0E1319',
-              background_color: '#0E1319',
+              theme_color: '#161F2C',
+              background_color: '#161F2C',
               display: 'standalone',
               orientation: 'portrait-primary',
               start_url: '/',

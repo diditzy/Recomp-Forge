@@ -6,9 +6,21 @@ import {
   Database,
   Disc,
   Download,
+  FileSpreadsheet,
+  LogIn,
+  LogOut,
+  Moon,
   RefreshCw,
+  RotateCcw,
+  Settings,
   ShieldCheck,
+  SlidersHorizontal,
+  Sun,
+  Trophy,
   Upload,
+  UserPlus,
+  Vibrate,
+  Volume2,
 } from 'lucide-react';
 import {
   clearUserOwnedDataOnSignOut,
@@ -344,11 +356,16 @@ export function ToolsPage({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Alat, Akun &amp; Backup</h1>
-          <p className="text-sm text-secondary mt-0.5">
-            Sinkronisasi cloud Supabase, backup offline, kalkulator nutrisi recomp, dan preferensi barbel.
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#3B82F6]/15 border border-[#3B82F6]/35 flex items-center justify-center text-[var(--ink-blue)] shrink-0 mt-0.5">
+            <Settings className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight">Setelan, Akun &amp; Alat</h1>
+            <p className="text-sm text-secondary mt-0.5">
+              Tema, timer, sinkronisasi Supabase, backup offline, dan kalkulator latihan.
+            </p>
+          </div>
         </div>
 
         <div className="elevated-card p-1 rounded-xl flex items-center gap-1">
@@ -360,8 +377,8 @@ export function ToolsPage({
               subTab === 'account' ? 'bg-[var(--btn-primary-bg)] text-white' : 'text-secondary'
             }`}
           >
-            <Cloud className="w-3.5 h-3.5" />
-            <span>Akun &amp; Backup</span>
+            <Settings className="w-3.5 h-3.5" />
+            <span>Setelan &amp; Akun</span>
           </button>
           <button
             type="button"
@@ -372,7 +389,7 @@ export function ToolsPage({
             }`}
           >
             <Calculator className="w-3.5 h-3.5" />
-            <span>Kalkulator &amp; Alat</span>
+            <span>Kalkulator</span>
           </button>
         </div>
       </div>
@@ -541,7 +558,10 @@ export function ToolsPage({
         {/* Kalkulator 1RM & Plate Calculator */}
         <div className="space-y-5">
           <section className="surface-card rounded-2xl p-5 space-y-3">
-            <h2 className="text-base font-bold">Kalkulator Estimator 1RM (Rumus Epley)</h2>
+            <h2 className="text-base font-bold flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-[var(--ink-amber)]" />
+              <span>Kalkulator Estimator 1RM (Rumus Epley)</span>
+            </h2>
             <div className="grid grid-cols-3 gap-2.5">
               <div>
                 <label htmlFor="rm-weight" className="block text-[11px] text-secondary mb-1">
@@ -637,16 +657,24 @@ export function ToolsPage({
         </div>
       </div>
 
-      {/* Pengaturan Gym & Tema */}
-      <section className={subTab === 'calculators' ? 'surface-card rounded-2xl p-5 space-y-4' : 'hidden'}>
+      {/* Pengaturan Gym & Tema (langsung tampil di Setelan & Akun) */}
+      <section className={subTab === 'account' ? 'surface-card rounded-2xl p-5 space-y-4' : 'hidden'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-bold">Preferensi Timer &amp; Tampilan</h2>
+          <h2 className="text-base font-bold flex items-center gap-2">
+            <SlidersHorizontal className="w-4 h-4 text-[var(--ink-blue)]" />
+            <span>Preferensi Timer &amp; Tampilan</span>
+          </h2>
           <button
             type="button"
             onClick={onToggleTheme}
-            className="min-h-[44px] px-3.5 rounded-xl elevated-card text-xs font-bold"
+            className="min-h-[44px] px-3.5 rounded-xl elevated-card text-xs font-bold inline-flex items-center gap-2 hover:border-[#3B82F6]/60"
           >
-            Tema: {theme === 'dark' ? 'Gelap (Default Gym)' : 'Terang'}
+            {theme === 'dark' ? (
+              <Moon className="w-4 h-4 text-[var(--ink-blue)]" />
+            ) : (
+              <Sun className="w-4 h-4 text-[var(--ink-amber)]" />
+            )}
+            <span>Tema: {theme === 'dark' ? 'Gelap (Slate Cerah)' : 'Terang'}</span>
           </button>
         </div>
 
@@ -692,6 +720,7 @@ export function ToolsPage({
                 onChange={(e) => saveProfile({ soundEnabled: e.target.checked })}
                 className="w-4 h-4 accent-[#2563EB]"
               />
+              <Volume2 className="w-4 h-4 text-[var(--ink-blue)] shrink-0" />
               <span>Bunyi Timer</span>
             </label>
             <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer min-h-[44px]">
@@ -701,6 +730,7 @@ export function ToolsPage({
                 onChange={(e) => saveProfile({ vibrationEnabled: e.target.checked })}
                 className="w-4 h-4 accent-[#2563EB]"
               />
+              <Vibrate className="w-4 h-4 text-[var(--ink-emerald)] shrink-0" />
               <span>Getar HP</span>
             </label>
           </div>
@@ -791,9 +821,10 @@ export function ToolsPage({
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="min-h-[44px] px-4 rounded-xl surface-card text-xs font-semibold"
+                  className="min-h-[44px] px-4 rounded-xl surface-card text-xs font-semibold inline-flex items-center gap-1.5"
                 >
-                  Keluar Akun
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Keluar Akun</span>
                 </button>
               </div>
             </div>
@@ -861,9 +892,14 @@ export function ToolsPage({
               </div>
               <button
                 type="submit"
-                className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white text-xs font-bold"
+                className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
               >
-                {authMode === 'signup' ? 'Daftar Akun Baru' : 'Masuk ke Akun'}
+                {authMode === 'signup' ? (
+                  <UserPlus className="w-4 h-4" />
+                ) : (
+                  <LogIn className="w-4 h-4" />
+                )}
+                <span>{authMode === 'signup' ? 'Daftar Akun Baru' : 'Masuk ke Akun'}</span>
               </button>
             </form>
           )}
@@ -964,16 +1000,18 @@ export function ToolsPage({
             <button
               type="button"
               onClick={handleExportWorkoutsCsv}
-              className="min-h-[44px] px-3 rounded-xl elevated-card text-xs font-semibold"
+              className="min-h-[44px] px-3 rounded-xl elevated-card text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              Export Log Latihan (CSV)
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--ink-emerald)]" />
+              <span>Export Log Latihan (CSV)</span>
             </button>
             <button
               type="button"
               onClick={handleExportMetricsCsv}
-              className="min-h-[44px] px-3 rounded-xl elevated-card text-xs font-semibold"
+              className="min-h-[44px] px-3 rounded-xl elevated-card text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              Export Metrik Tubuh (CSV)
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--ink-blue)]" />
+              <span>Export Metrik Tubuh (CSV)</span>
             </button>
           </div>
 
@@ -1007,13 +1045,14 @@ export function ToolsPage({
                 setConfirmReset(false);
                 setBackupFeedback('Seluruh data direset ke jadwal ULPPL awal.');
               }}
-              className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold border ${
+              className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 ${
                 confirmReset
                   ? 'bg-[#F43F5E]/15 border-[#F43F5E]/50 text-[var(--ink-rose)]'
                   : 'elevated-card text-[var(--ink-rose)]'
               }`}
             >
-              {confirmReset ? 'Ketuk lagi: Konfirmasi Reset Semua!' : 'Reset ke Jadwal Kosong'}
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{confirmReset ? 'Ketuk lagi: Konfirmasi Reset Semua!' : 'Reset ke Jadwal Kosong'}</span>
             </button>
           </div>
 
