@@ -497,7 +497,7 @@ export function ProgressPage({
           </div>
 
           {weightSeries.length >= 2 ? (
-            <div className="h-64 w-full min-w-0">
+            <div className="h-64 w-full min-w-0" data-no-tab-swipe="true">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={weightSeries}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" />
@@ -595,7 +595,7 @@ export function ProgressPage({
           </div>
 
           {oneRmStats.history.length >= 2 ? (
-            <div className="h-64 w-full min-w-0">
+            <div className="h-64 w-full min-w-0" data-no-tab-swipe="true">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={oneRmStats.history}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" />

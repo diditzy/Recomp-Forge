@@ -1,6 +1,8 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
 import {
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Dumbbell,
   Flame,
   Moon,
@@ -9,10 +11,18 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { ThemeMode } from '../../hooks/useTheme';
+import {
+  computeRubberBandOffset,
+  getSlideDirection,
+  resolveAdjacentTab,
+  shouldCommitTabSwipe,
+  type AppTabId,
+  type SlideDirection,
+} from '../../lib/swipeNavigation';
 import type { SyncStatusKind } from '../../types/domain';
 import { SyncStatusBadge } from './SyncStatusBadge';
 
-export type NavTab = 'today' | 'program' | 'progress' | 'tools';
+export type NavTab = AppTabId;
 
 interface AppShellProps {
   activeTab: NavTab;
@@ -36,6 +46,36 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Flame }[] = [
   { id: 'tools', label: 'Setelan', icon: Settings },
 ];
 
+const FORM_CONTROL_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'OPTION']);
+
+function shouldIgnoreSwipeStart(target: EventTarget | null, boundary: HTMLElement | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (document.querySelector('[role="dialog"]')) return true;
+  if (FORM_CONTROL_TAGS.has(target.tagName)) return true;
+  if (target.closest('[data-no-tab-swipe="true"]')) return true;
+
+  let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+  while (el && el !== boundary) {
+    const style = window.getComputedStyle(el);
+    if (
+      (style.overflowX === 'auto' || style.overflowX === 'scroll') &&
+      el.scrollWidth > el.clientWidth + 2
+    ) {
+      return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
+interface TouchSwipeGesture {
+  startX: number;
+  startY: number;
+  startTime: number;
+  axis: 'none' | 'horizontal' | 'vertical';
+  rawDeltaX: number;
+}
+
 export function AppShell({
   activeTab,
   onSelectTab,
@@ -51,10 +91,162 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const mainRef = useRef<HTMLElement | null>(null);
+  const gestureRef = useRef<TouchSwipeGesture | null>(null);
+  const snapTimerRef = useRef<number | null>(null);
+
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+  const [dragTargetTab, setDragTargetTab] = useState<NavTab | null>(null);
+  const [dragReadyToCommit, setDragReadyToCommit] = useState(false);
+  const [isSnappingBack, setIsSnappingBack] = useState(false);
+
+  const [transition, setTransition] = useState<{ tab: NavTab; dir: SlideDirection }>({
+    tab: activeTab,
+    dir: null,
+  });
+
+  if (transition.tab !== activeTab) {
+    setTransition({
+      tab: activeTab,
+      dir: getSlideDirection(transition.tab, activeTab),
+    });
+  }
+  const slideDir =
+    transition.tab === activeTab ? transition.dir : getSlideDirection(transition.tab, activeTab);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
   }, [activeTab]);
+
+  useEffect(() => {
+    return () => {
+      if (snapTimerRef.current !== null) {
+        window.clearTimeout(snapTimerRef.current);
+      }
+    };
+  }, []);
+
+  const resetDragImmediate = () => {
+    gestureRef.current = null;
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+    setIsSnappingBack(false);
+    setDragOffsetPx(0);
+    setDragTargetTab(null);
+    setDragReadyToCommit(false);
+  };
+
+  const animateSnapBack = () => {
+    gestureRef.current = null;
+    setIsSnappingBack(true);
+    setDragOffsetPx(0);
+    setDragReadyToCommit(false);
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+    }
+    snapTimerRef.current = window.setTimeout(() => {
+      setIsSnappingBack(false);
+      setDragTargetTab(null);
+      snapTimerRef.current = null;
+    }, 230);
+  };
+
+  const handleTouchStart = (e: TouchEvent<HTMLElement>) => {
+    if (hideMobileBottomNav || window.innerWidth >= 1024) return;
+    if (e.touches.length !== 1) {
+      resetDragImmediate();
+      return;
+    }
+    if (shouldIgnoreSwipeStart(e.target, mainRef.current)) return;
+
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+      setIsSnappingBack(false);
+    }
+
+    const touch = e.touches[0];
+    gestureRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: performance.now(),
+      axis: 'none',
+      rawDeltaX: 0,
+    };
+  };
+
+  const handleTouchMove = (e: TouchEvent<HTMLElement>) => {
+    const g = gestureRef.current;
+    if (!g) return;
+    if (e.touches.length !== 1) {
+      resetDragImmediate();
+      return;
+    }
+    const touch = e.touches[0];
+    const dx = touch.clientX - g.startX;
+    const dy = touch.clientY - g.startY;
+
+    if (g.axis === 'none') {
+      if (Math.hypot(dx, dy) < 10) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.25) {
+        g.axis = 'horizontal';
+      } else {
+        g.axis = 'vertical';
+        return;
+      }
+    }
+
+    if (g.axis !== 'horizontal') return;
+    g.rawDeltaX = dx;
+    const target = resolveAdjacentTab(activeTab, dx);
+    const width = mainRef.current?.clientWidth ?? window.innerWidth;
+    const offset = computeRubberBandOffset(dx, target !== null);
+    const ready =
+      target !== null && shouldCommitTabSwipe(dx, performance.now() - g.startTime, width);
+
+    setDragTargetTab(target);
+    setDragOffsetPx(offset);
+    setDragReadyToCommit(ready);
+  };
+
+  const handleTouchEnd = () => {
+    const g = gestureRef.current;
+    if (!g) return;
+    if (g.axis !== 'horizontal') {
+      gestureRef.current = null;
+      return;
+    }
+    const durationMs = performance.now() - g.startTime;
+    const width = mainRef.current?.clientWidth ?? window.innerWidth;
+    const target = resolveAdjacentTab(activeTab, g.rawDeltaX);
+    if (target && shouldCommitTabSwipe(g.rawDeltaX, durationMs, width)) {
+      resetDragImmediate();
+      onSelectTab(target);
+      return;
+    }
+    animateSnapBack();
+  };
+
+  const handleTouchCancel = () => {
+    if (!gestureRef.current) return;
+    if (gestureRef.current.axis === 'horizontal') {
+      animateSnapBack();
+    } else {
+      gestureRef.current = null;
+    }
+  };
+
+  const isDraggingHorizontally = dragOffsetPx !== 0 || isSnappingBack;
+  const pageAnimClass =
+    !isDraggingHorizontally && slideDir === 'from-right'
+      ? 'animate-page-from-right'
+      : !isDraggingHorizontally && slideDir === 'from-left'
+        ? 'animate-page-from-left'
+        : '';
+  const dragOpacity =
+    dragOffsetPx !== 0 ? Math.max(0.72, 1 - Math.abs(dragOffsetPx) / 420) : undefined;
+  const previewMeta = dragTargetTab ? NAV_ITEMS.find((item) => item.id === dragTargetTab) ?? null : null;
 
   return (
     <div className="h-[100dvh] overflow-hidden flex flex-col lg:h-auto lg:min-h-screen lg:overflow-visible lg:flex-row bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -156,18 +348,53 @@ export function AppShell({
       {/* Main Content */}
       <main
         ref={mainRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain lg:overflow-visible lg:pl-64 lg:pb-12"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain touch-pan-y-zoom lg:overflow-visible lg:pl-64 lg:pb-12"
       >
         <div
+          key={activeTab}
+          style={
+            isDraggingHorizontally
+              ? {
+                  transform: `translate3d(${dragOffsetPx}px, 0, 0)`,
+                  opacity: dragOpacity,
+                  transition: isSnappingBack
+                    ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease'
+                    : undefined,
+                }
+              : undefined
+          }
           className={`max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 ${
             hideMobileBottomNav
               ? 'pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-6'
               : 'pb-6'
-          }`}
+          } ${pageAnimClass}`}
         >
           {children}
         </div>
       </main>
+
+      {/* Edge indicator pill saat user menggeser halaman di mobile */}
+      {previewMeta && Math.abs(dragOffsetPx) >= 12 && (
+        <div
+          aria-hidden="true"
+          className={`lg:hidden pointer-events-none fixed top-1/2 -translate-y-1/2 z-40 px-3 py-2 rounded-full border shadow-xl backdrop-blur flex items-center gap-1.5 text-xs font-bold transition-colors ${
+            dragOffsetPx > 0 ? 'left-3' : 'right-3'
+          } ${
+            dragReadyToCommit
+              ? 'bg-[var(--btn-primary-bg)] border-[#7DD3FC]/70 text-white'
+              : 'bg-[var(--bg-surface)]/95 border-[var(--border-subtle)] text-[var(--ink-primary)]'
+          }`}
+        >
+          {dragOffsetPx > 0 && <ChevronLeft className="w-4 h-4 shrink-0" />}
+          <previewMeta.icon className="w-4 h-4 shrink-0" />
+          <span>{previewMeta.label}</span>
+          {dragOffsetPx < 0 && <ChevronRight className="w-4 h-4 shrink-0" />}
+        </div>
+      )}
 
       {/* Mobile Pinned Bottom Tab Bar (always visible, independent of scroll) */}
       {!hideMobileBottomNav && (

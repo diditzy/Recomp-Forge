@@ -49,19 +49,20 @@ export function App() {
   };
 
   return (
-    <AppShell
-      activeTab={activeTab}
-      onSelectTab={setActiveTab}
-      theme={theme}
-      onToggleTheme={toggleTheme}
-      syncStatus={sync.status}
-      pendingCount={sync.pendingCount}
-      lastSyncedAt={sync.lastSyncedAt}
-      onSyncClick={sync.syncNow}
-      onOpenAccountSync={handleOpenAccountSync}
-      isDeloadActive={profile.isDeloadActive}
-      hideMobileBottomNav={isFullscreenGymView}
-    >
+    <>
+      <AppShell
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        syncStatus={sync.status}
+        pendingCount={sync.pendingCount}
+        lastSyncedAt={sync.lastSyncedAt}
+        onSyncClick={sync.syncNow}
+        onOpenAccountSync={handleOpenAccountSync}
+        isDeloadActive={profile.isDeloadActive}
+        hideMobileBottomNav={isFullscreenGymView}
+      >
       {!ready ? (
         <div className="surface-card rounded-2xl p-8 text-center text-sm text-secondary">
           Menyiapkan penyimpanan lokal &amp; jadwal ULPPL...
@@ -143,6 +144,7 @@ export function App() {
           )}
         </>
       )}
+      </AppShell>
 
       <RestTimerBar
         timer={timer}
@@ -163,7 +165,7 @@ export function App() {
           onSelectExercise={setDetailExercise}
         />
       )}
-    </AppShell>
+    </>
   );
 }
 
